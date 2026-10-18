@@ -80,7 +80,10 @@ class TwinService:
         checks[3] = bool(tele and tele[0]["c"] > 0)
         div = self.store.q("SELECT COUNT(*) c FROM audit WHERE object=? AND action LIKE '%отклонений%'", (object_id,))
         checks[4] = bool(div and div[0]["c"] > 0)
-        checks[5] = False  # прогноз включается отдельной записью (sценарный модуль)
+        # DT-5: сценарное моделирование работает И прошедшие сценарии независимо проверены
+        # (прогноз без независимой проверки не выдаётся за достоверный — §4.10.2)
+        scn = self.store.q("SELECT COUNT(*) c FROM scenarios WHERE object_id=? AND validated=1", (object_id,))
+        checks[5] = bool(scn and scn[0]["c"] > 0)
         level = max([k for k, v in checks.items() if v], default=0)
         # уровень не присваивается «через голову»: все предыдущие критерии должны быть выполнены
         for k in range(level + 1):
@@ -157,3 +160,102 @@ class TwinService:
                 "horizon": horizon_steps, "points": preds,
                 "uncertainty": f"RMSE обучающей выборки {cal['rmse']}; без независимой проверки достоверным не выдаётся",
                 "requires_independent_validation": True}
+
+
+# ================= G4.1: сценарный модуль (DT-5, §4.6.1, §4.7) =================
+SCENARIO_KINDS = {
+    "trend": "прогноз метрики по истории телеметрии (линейный тренд, МНК)",
+    "param": "what-if: изменение наблюдаемой метрики на заданный процент",
+    "degradation": "what-if: доступность при деградации MTBF/MTTR (ENG6+ REL-01)",
+}
+
+
+class ScenarioService:
+    """Сценарное моделирование двойника. Результат ВСЕГДА маркируется «оценка»;
+    базовая конфигурация, паспорт и телеметрия НЕ изменяются (DGT-002, §4.6.3)."""
+
+    def __init__(self, store):
+        self.store = store
+        self.twin = TwinService(store)
+
+    def run(self, object_id: str, kind: str, params: Dict, by: str = "система") -> Dict:
+        import json as _json
+        if kind not in SCENARIO_KINDS:
+            return {"status": "error", "error": f"вид сценария «{kind}» не поддержан: {sorted(SCENARIO_KINDS)}",
+                    "policy": "тихая подмена другим расчётом запрещена"}
+        obj = self.store.q("SELECT * FROM objects WHERE id=?", (object_id,))
+        if not obj:
+            return {"status": "error", "error": "объект не найден — сценарий не запускается"}
+        base = self.twin.observed(object_id)
+        res: Dict = {"kind": kind, "description": SCENARIO_KINDS[kind]}
+
+        if kind == "trend":
+            metric = params.get("metric")
+            rows = self.store.q("""SELECT ts, value FROM telemetry WHERE object_id=? AND metric=?
+                                   ORDER BY ts""", (object_id, metric))
+            if len(rows) < 3:
+                return {"status": "insufficient_data",
+                        "note": f"для метрики «{metric}» недостаточно наблюдений (<3) — прогноз не выдаётся (§4.6.4)",
+                        "request": "загрузите историю телеметрии или укажите другую метрику"}
+            hist = [(i + 1, r["value"]) for i, r in enumerate(rows)]
+            fc = TwinService.predict_linear(hist, int(params.get("horizon", 6)))
+            res["forecast"] = fc
+            ok = fc.get("status") == "forecast"
+        elif kind == "param":
+            metric = params.get("metric")
+            delta_pct = float(params.get("delta_pct", 0.0))
+            ov = base["observed"].get(metric)
+            if ov is None:
+                return {"status": "insufficient_data",
+                        "note": f"нет наблюдений метрики «{metric}» — what-if не выполняется",
+                        "request": "подключите телеметрию или укажите наблюдаемую метрику"}
+            new_v = ov["value"] * (1.0 + delta_pct / 100.0)
+            limit = params.get("limit")
+            res["param_scenario"] = {"metric": metric, "observed": ov["value"], "delta_pct": delta_pct,
+                                     "projected": round(new_v, 4),
+                                     "limit": limit,
+                                     "limit_breached": (new_v > limit) if limit is not None else None}
+            ok = True
+        else:  # degradation
+            from .eng6.rel import availability
+            mtbf = float(params.get("mtbf_h", 8000.0)); mttr = float(params.get("mttr_h", 4.0))
+            a0 = availability(mtbf, mttr)
+            a1 = availability(mtbf * float(params.get("factor", 0.5)), mttr)
+            res["degradation"] = {"mtbf_h": mtbf, "mttr_h": mttr, "availability_base": round(a0, 6),
+                                  "factor": params.get("factor", 0.5), "availability_degraded": round(a1, 6),
+                                  "delta": round(a1 - a0, 6)}
+            ok = True
+
+        sid = f"SCN-{int(time.time() * 1000) % 10 ** 9}"
+        record = {"id": sid, "object_id": object_id, "kind": kind, "params": params,
+                  "base_observed": base["observed"], "result": res, "status": "done" if ok else res.get("forecast", {}).get("status", "error"),
+                  "marked": "оценка (не факт)", "validated": 0, "created": time.time(), "created_by": by}
+        if ok or res.get("forecast", {}).get("status") == "forecast":
+            self.store.x("""INSERT INTO scenarios(id,object_id,kind,params,base_state,result,marked,validated,created,created_by)
+                            VALUES(?,?,?,?,?,?,?,0,?,?)""",
+                         (sid, object_id, kind, _json.dumps(params, ensure_ascii=False),
+                          _json.dumps(base["observed"], ensure_ascii=False)[:4000],
+                          _json.dumps(res, ensure_ascii=False)[:8000], record["marked"], record["created"], by))
+        record["rule"] = ("сценарий не изменяет базовую линию и паспорт (DGT-002); "
+                          "результат — оценка; DT-5 присваивается только после независимой проверки сценария (§4.10.2)")
+        return record
+
+    def list(self, object_id: Optional[str] = None) -> List[Dict]:
+        import json as _json
+        sql = "SELECT * FROM scenarios" + (" WHERE object_id=?" if object_id else "") + " ORDER BY created DESC LIMIT 200"
+        rows = self.store.q(sql, (object_id,) if object_id else ())
+        for r in rows:
+            r["params"] = _json.loads(r.get("params") or "{}")
+            r["result"] = _json.loads(r.get("result") or "{}")
+        return rows
+
+    def validate(self, scenario_id: str, validator: str, basis: str) -> Dict:
+        """Фиксация независимой проверки сценария (Maker–Checker: валидирует роль с правом verify)."""
+        rows = self.store.q("SELECT * FROM scenarios WHERE id=?", (scenario_id,))
+        if not rows:
+            return {"status": "error", "error": "сценарий не найден"}
+        if not basis.strip():
+            return {"status": "error", "error": "проверка требует основания (§12.1)"}
+        self.store.x("UPDATE scenarios SET validated=1, validation_basis=? WHERE id=?", (basis, scenario_id))
+        return {"status": "validated", "id": scenario_id, "validator": validator, "basis": basis,
+                "note": "проверенный сценарий учитывается в критерии DT-5; статус результата остаётся «оценка»"}

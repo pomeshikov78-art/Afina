@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS conflicts(id TEXT PRIMARY KEY, object_id TEXT, field 
   status TEXT, created REAL, resolution TEXT, resolved_by TEXT, basis TEXT);
 CREATE TABLE IF NOT EXISTS changes(id TEXT PRIMARY KEY, title TEXT, reason TEXT, status TEXT, author TEXT,
   created REAL, affected TEXT, approver TEXT, version_new TEXT);
+CREATE TABLE IF NOT EXISTS scenarios(id TEXT PRIMARY KEY, object_id TEXT, kind TEXT, params TEXT,
+  base_state TEXT, result TEXT, marked TEXT DEFAULT 'оценка (не факт)', validated INTEGER DEFAULT 0,
+  validation_basis TEXT, created REAL, created_by TEXT);
 """
 
 # RBAC-матрица (Приложение Н, G0.4)

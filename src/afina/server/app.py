@@ -139,6 +139,12 @@ class AfinaApp:
         add("POST", "/archive/([\\w.\\-]+)", self.r_archive_create, op="baseline_fix")
         add("POST", "/ntf", self.r_ntf_create)
         add("POST", "/escalation", self.r_escalation)
+        # ---- G4 ----
+        add("POST", "/twins/([^/]+)/scenario", self.r_scenario_run, op="run_calc")
+        add("GET", "/scenarios", self.r_scenarios_list)
+        add("POST", "/scenarios/([\\w.-]+)/validate", self.r_scenario_validate, op="verify")
+        add("POST", "/ai/explain", self.r_ai_explain)
+        add("POST", "/ai/suggest", self.r_ai_suggest)
         return R
 
     # ---------- обработчики ----------
@@ -365,6 +371,8 @@ class AfinaApp:
         return self.rag
 
     def r_ai_ask(self, s, body):
+        if not s.app.ai_enabled:
+            return 200, {"status": "disabled", "note": "ИИ-слой отключён (AI-003); ГИС и расчёты работают штатно"}
         idx = s.app._ensure_rag()
         a = idx.answer(body.get("q", ""))
         s.app.store.audit(s.user["login"], s.user["role"], "ИИ-запрос (локальный RAG)",
@@ -372,6 +380,9 @@ class AfinaApp:
         return 200, a
 
     def r_ai_anomalies(self, s, body):
+        if not s.app.ai_enabled:
+            return 200, {"status": "disabled", "count": 0, "anomalies": [],
+                         "note": "ИИ-слой отключён (AI-003); сканирование аномалий недоступно до включения"}
         rows = s.app.store.q("SELECT * FROM equipment")
         found = ai_rag.scan_anomalies(rows)
         return 200, {"count": len(found), "anomalies": found,
@@ -519,6 +530,61 @@ class AfinaApp:
                               "NTF", "sec", "NTF-003")
         return 200, res
 
+    # ================= G4.1: сценарный модуль (DT-5) =================
+    def r_scenario_run(self, s, body, oid=None):
+        from afina.twin import ScenarioService
+        oid = urllib.parse.unquote(oid)
+        rec = ScenarioService(s.app.store).run(oid, body.get("kind", ""), body.get("params", {}), s.user["login"])
+        if rec.get("status") != "insufficient_data" and "error" not in rec:
+            s.app.store.audit(s.user["login"], s.user["role"],
+                              f"сценарий {rec.get('id', '?')} ({rec.get('kind')}): результат — оценка", oid, "data", "DT-5")
+        return 200, rec
+
+    def r_scenarios_list(self, s, body):
+        from afina.twin import ScenarioService
+        oid = s.query.get("object_id", [None])[0]
+        return 200, {"scenarios": ScenarioService(s.app.store).list(oid)}
+
+    def r_scenario_validate(self, s, body, sid=None):
+        from afina.twin import ScenarioService
+        res = ScenarioService(s.app.store).validate(sid, s.user["login"], body.get("basis", ""))
+        if res.get("status") == "validated":
+            s.app.store.audit(s.user["login"], s.user["role"], f"независимая проверка сценария {sid}", sid, "data",
+                              body.get("basis", "")[:80])
+        return 200, res
+
+    # ================= G4.1: объяснения ИИ (§4.10) =================
+    def r_ai_explain(self, s, body):
+        from afina.ai.explain import explain_calc
+        if not s.app.ai_enabled:
+            return 200, {"status": "disabled", "note": "ИИ-слой отключён (AI-003); ГИС и инженерное ядро работают штатно"}
+        run_id = body.get("run_id")
+        passport = body.get("passport")
+        if run_id and not passport:
+            rows = s.app.store.q("SELECT passport FROM calcs WHERE run_id=?", (run_id,))
+            if not rows or not rows[0]["passport"]:
+                return 200, {"status": "insufficient_data", "answer": f"Запуск «{run_id}» не найден — запрашиваю данные.",
+                             "sources": [], "versions": {}, "assumptions": [], "limitations": [], "confirmation_status": "не подтверждено"}
+            passport = json.loads(rows[0]["passport"])
+        rag = s.app._ensure_rag()
+        out = explain_calc(passport or {}, rag=rag)
+        s.app.store.audit(s.user["login"], s.user["role"], "ИИ-объяснение расчёта", run_id or "-", "data", out.get("status", ""))
+        return 200, out
+
+    def r_ai_suggest(self, s, body):
+        from afina.ai.explain import suggest_scenarios
+        from afina.twin import TwinService
+        if not s.app.ai_enabled:
+            return 200, {"status": "disabled", "note": "ИИ-слой отключён (AI-003); ГИС и инженерное ядро работают штатно"}
+        oid = body.get("object_id", "")
+        rows = s.app.store.q("SELECT * FROM objects WHERE id=?", (oid,))
+        tw = TwinService(s.app.store)
+        obs = tw.observed(oid)["observed"] if rows else {}
+        calcs = s.app.store.q("SELECT COUNT(*) c FROM calcs WHERE payload LIKE ?", (f'%{oid}%',))
+        out = suggest_scenarios(rows[0] if rows else None, obs, bool(calcs and calcs[0]["c"]))
+        s.app.store.audit(s.user["login"], s.user["role"], "ИИ-предложение сценариев", oid or "-", "data", out.get("status", ""))
+        return 200, out
+
 
 class Handler(BaseHTTPRequestHandler):
     app: "AfinaApp" = None
@@ -605,7 +671,9 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=8470)
     ap.add_argument("--requirements", default=None)
     ap.add_argument("--tz", default=None, help="путь к Афина_Техническое_задание.md для индекса RAG")
+    ap.add_argument("--no-ai", action="store_true", help="полностью отключить ИИ-слой (AI-003); ГИС и расчёты работают штатно")
     a = ap.parse_args()
-    httpd, app = create_server(a.db, a.host, a.port, a.requirements, tz_path=a.tz)
-    print(f"Афина API v{VERSION}: http://{a.host}:{a.port}{API} (БД: {a.db}) — локально, без внешних обращений")
+    httpd, app = create_server(a.db, a.host, a.port, a.requirements, tz_path=a.tz, ai_enabled=not a.no_ai)
+    print(f"Афина API v{VERSION}: http://{a.host}:{a.port}{API} (БД: {a.db}) — локально, без внешних обращений"
+          + ("" if not a.no_ai else " [ИИ-слой ОТКЛЮЧЁН: AI-003]"))
     httpd.serve_forever()
