@@ -30,5 +30,36 @@ CREATE TABLE org_units(id TEXT PRIMARY KEY, parent TEXT, name TEXT, kind TEXT, o
   staff INT, fact INT, flags JSONB, subordination TEXT);
 CREATE TABLE baselines(id TEXT PRIMARY KEY, project TEXT, status TEXT, created DOUBLE PRECISION,
   created_by TEXT, content_hash TEXT, content JSONB);
+-- G3: качество данных и конфигурация
+CREATE TABLE conflicts(id TEXT PRIMARY KEY, object_id TEXT, field TEXT, vals JSONB,
+  status TEXT, created DOUBLE PRECISION, resolution TEXT, resolved_by TEXT, basis TEXT);
+CREATE TABLE changes(id TEXT PRIMARY KEY, title TEXT, reason TEXT, status TEXT, author TEXT,
+  created DOUBLE PRECISION, affected JSONB, approver TEXT, version_new TEXT);
+-- G4: сценарии DT-5, суррогаты MOD-006
+CREATE TABLE scenarios(id TEXT PRIMARY KEY, object_id TEXT, kind TEXT, params JSONB,
+  base_state JSONB, result JSONB, marked TEXT DEFAULT 'оценка (не факт)', validated INT DEFAULT 0,
+  validation_basis TEXT, created DOUBLE PRECISION, created_by TEXT);
+CREATE TABLE surrogates(id TEXT PRIMARY KEY, model_ref TEXT, kind TEXT, payload JSONB,
+  status TEXT DEFAULT 'Разрабатывается', disabled INT DEFAULT 0, compare_result JSONB,
+  validated_by TEXT, validation_basis TEXT, created DOUBLE PRECISION, created_by TEXT);
+-- G4: военно-технический профиль ВТ-01…08
+CREATE TABLE vt_participants(id TEXT PRIMARY KEY, org TEXT, role TEXT, zone TEXT,
+  contact TEXT, created DOUBLE PRECISION, created_by TEXT);
+CREATE TABLE vt_transfers(id TEXT PRIMARY KEY, package TEXT, from_org TEXT, to_org TEXT,
+  category TEXT, sha256 TEXT, items INT, created DOUBLE PRECISION, created_by TEXT);
+CREATE TABLE vt_stages(id TEXT PRIMARY KEY, contract TEXT, title TEXT, due DOUBLE PRECISION,
+  product INT DEFAULT 0, docs INT DEFAULT 0, tests INT DEFAULT 0, kit INT DEFAULT 0,
+  evidence JSONB, commission TEXT, commission_by TEXT, commission_basis TEXT, created DOUBLE PRECISION);
+CREATE TABLE vt_benches(id TEXT PRIMARY KEY, name TEXT, kind TEXT, passport TEXT,
+  calib_due DOUBLE PRECISION, status TEXT, created DOUBLE PRECISION);
+CREATE TABLE vt_tests(id TEXT PRIMARY KEY, object_id TEXT, bench_id TEXT, basis TEXT,
+  config_ref TEXT, method_ref TEXT, software TEXT, conditions JSONB, raw JSONB, results JSONB,
+  deviations JSONB, conclusion TEXT, approval TEXT DEFAULT 'Не согласован', created DOUBLE PRECISION, created_by TEXT);
+CREATE TABLE vt_conditions(id TEXT PRIMARY KEY, object_id TEXT, factor TEXT,
+  project_value DOUBLE PRECISION, actual_value DOUBLE PRECISION, unit TEXT, source TEXT, created DOUBLE PRECISION);
+-- G4: геймификация (§4.11)
+CREATE TABLE game_awards(id SERIAL PRIMARY KEY, user_login TEXT, event TEXT, points INT,
+  dedup_key TEXT UNIQUE, ref TEXT, basis TEXT, created DOUBLE PRECISION,
+  revoked INT DEFAULT 0, revoke_reason TEXT, revoked_by TEXT);
 -- Объектное хранилище (MinIO/файловый fallback): бакеты afina-results, afina-docs, afina-models, afina-tiles.
 -- Шина событий (RabbitMQ/локальная Kafka): топики afina.calc, afina.ntf, afina.telemetry, afina.audit.
