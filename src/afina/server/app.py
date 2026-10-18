@@ -204,6 +204,25 @@ class AfinaApp:
         add("POST", "/surrogates/([\\w.-]+)/compare", self.r_surrogate_compare, op="run_calc")
         add("POST", "/surrogates/([\\w.-]+)/validate", self.r_surrogate_validate, op="verify")
         add("POST", "/surrogates/([\\w.-]+)/disable", self.r_surrogate_disable, op="dict_edit")
+        # ---- G4.4: военно-технический профиль (ВТ-01…08) ----
+        add("GET", "/vt/cooperation", self.r_vt_cooperation)
+        add("POST", "/vt/participants", self.r_vt_participant_add, op="dict_edit")
+        add("POST", "/vt/transfers", self.r_vt_transfer_add, op="export_limited")
+        add("GET", "/vt/stages", self.r_vt_stages_list)
+        add("POST", "/vt/stages", self.r_vt_stage_create, op="assign")
+        add("POST", "/vt/stages/([\\w.-]+)/mark", self.r_vt_stage_mark, op="tasks")
+        add("POST", "/vt/stages/([\\w.-]+)/commission", self.r_vt_stage_commission, op="approve")
+        add("GET", "/vt/benches", self.r_vt_benches_list)
+        add("POST", "/vt/benches", self.r_vt_bench_add, op="dict_edit")
+        add("POST", "/vt/tests", self.r_vt_test_register, op="tasks")
+        add("GET", "/vt/tests/([\\w.-]+)/passport", self.r_vt_test_passport)
+        add("POST", "/vt/tests/([\\w.-]+)/approve", self.r_vt_test_approve, op="verify")
+        add("GET", "/vt/unification", self.r_vt_unification)
+        add("GET", "/vt/readiness", self.r_vt_readiness)
+        add("POST", "/vt/conditions", self.r_vt_condition_add, op="tasks")
+        add("GET", "/vt/conditions", self.r_vt_conditions_check)
+        add("GET", "/vt/aging", self.r_vt_aging)
+        add("GET", "/vt/panel", self.r_vt_panel)
         return R
 
     # ---------- обработчики ----------
@@ -725,6 +744,137 @@ class AfinaApp:
         s.app.store.audit(s.user["login"], s.user["role"], f"суррогат {sid}: disabled={on}", sid, "data",
                           "отключение суррогата не влияет на основное ядро (§4.5.8)")
         return 200, {"id": sid, "disabled": on}
+
+    # ================= G4.4: военно-технический профиль (ВТ-01…08) =================
+    def _vt(self, s):
+        from afina.vt import VTService
+        return VTService(s.app.store)
+
+    def r_vt_cooperation(self, s, body):
+        return 200, self._vt(s).cooperation_summary()
+
+    def r_vt_participant_add(self, s, body):
+        pid = body.get("id") or f"ORG-{int(time.time() * 1000) % 10 ** 7}"
+        s.app.store.x("INSERT OR REPLACE INTO vt_participants VALUES(?,?,?,?,?,?,?)",
+                      (pid, body.get("org", ""), body.get("role", ""), body.get("zone", ""),
+                       body.get("contact", ""), time.time(), s.user["login"]))
+        s.app.store.audit(s.user["login"], s.user["role"], f"участник кооперации {pid} зарегистрирован", pid, "data", body.get("zone", ""))
+        return 200, {"id": pid, "ok": True}
+
+    def r_vt_transfer_add(self, s, body):
+        import hashlib as H
+        tid = body.get("id") or f"ПД-{int(time.time() * 1000) % 10 ** 7}"
+        pkg = json.dumps(body.get("package", {}), ensure_ascii=False, sort_keys=True)
+        sha = H.sha256(pkg.encode()).hexdigest()
+        s.app.store.x("INSERT OR REPLACE INTO vt_transfers VALUES(?,?,?,?,?,?,?,?,?)",
+                      (tid, body.get("package_name", pkg[:40]), body.get("from_org", ""), body.get("to_org", ""),
+                       body.get("category", "ВНУТРЕННЯЯ"), sha, int(body.get("items", 0)), time.time(), s.user["login"]))
+        s.app.store.audit(s.user["login"], s.user["role"], f"передача комплекта данных {tid} → {body.get('to_org','?')}",
+                          tid, "sec", f"sha256:{sha[:16]}…; категория {body.get('category','ВНУТРЕННЯЯ')} (SEC-004)")
+        return 200, {"id": tid, "sha256": sha,
+                     "note": "перенос не создаёт сетевого моста (AUT-005); закрытые поля исключаются на экспорте (SEC-004)"}
+
+    def r_vt_stages_list(self, s, body):
+        rows = s.app.store.q("SELECT * FROM vt_stages ORDER BY created DESC")
+        vt = self._vt(s)
+        return 200, {"stages": [vt.stage_view(r) for r in rows]}
+
+    def r_vt_stage_create(self, s, body):
+        sid = body.get("id") or f"ЭТАП-{int(time.time() * 1000) % 10 ** 7}"
+        s.app.store.x("INSERT OR REPLACE INTO vt_stages VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (sid, body.get("contract", ""), body.get("title", ""), body.get("due"),
+                       0, 0, 0, 0, "{}", None, None, None, time.time()))
+        s.app.store.audit(s.user["login"], s.user["role"], f"этап {sid} открыт: {body.get('title','')[:50]}", sid, "data")
+        return 200, {"id": sid, "status": "Открыт"}
+
+    def r_vt_stage_mark(self, s, body, sid=None):
+        res = self._vt(s).mark_dimension(sid, body.get("dimension", ""), bool(body.get("value", True)),
+                                         body.get("evidence", ""))
+        if res.get("status") == "error":
+            return 400, res
+        s.app.store.audit(s.user["login"], s.user["role"],
+                          f"этап {sid}: измерение «{body.get('dimension')}» = {body.get('value')}", sid, "data",
+                          body.get("evidence", "")[:60])
+        return 200, res
+
+    def r_vt_stage_commission(self, s, body, sid=None):
+        res = self._vt(s).commission_close(sid, s.user["login"], body.get("basis", ""))
+        if res.get("status") == "error":
+            return 400, res
+        if res.get("status") == "refused":
+            s.app.store.audit(s.user["login"], s.user["role"], f"ОТКАЗ закрытия этапа {sid}: материалы не готовы", sid, "data", "ВТ-02")
+            return 409, res
+        s.app.store.audit(s.user["login"], s.user["role"], f"этап {sid} ЗАКРЫТ решением комиссии", sid, "data",
+                          body.get("basis", "")[:80])
+        return 200, res
+
+    def r_vt_benches_list(self, s, body):
+        vt = self._vt(s)
+        rows = s.app.store.q("SELECT * FROM vt_benches ORDER BY id")
+        return 200, {"benches": [{**r, "metrology": vt.bench_status(r)} for r in rows]}
+
+    def r_vt_bench_add(self, s, body):
+        bid = body.get("id") or f"СТЕНД-{int(time.time() * 1000) % 10 ** 7}"
+        s.app.store.x("INSERT OR REPLACE INTO vt_benches VALUES(?,?,?,?,?,?,?)",
+                      (bid, body.get("name", ""), body.get("kind", ""), body.get("passport", ""),
+                       body.get("calib_due"), body.get("status", "зарегистрирован"), time.time()))
+        s.app.store.audit(s.user["login"], s.user["role"], f"стенд/СИ {bid} внесён в реестр", bid, "data",
+                          f"поверка до {body.get('calib_due')}")
+        return 200, {"id": bid, "ok": True}
+
+    def r_vt_test_register(self, s, body):
+        res = self._vt(s).register_test(body, s.user["login"])
+        s.app.store.audit(s.user["login"], s.user["role"], f"испытание {res.get('id')} зарегистрировано",
+                          res.get("id", "-"), "data", res.get("metrology_warning", "") or "СИ в норме")
+        return 200, res
+
+    def r_vt_test_passport(self, s, body, tid=None):
+        p = self._vt(s).test_passport(tid)
+        return (200, p) if p else (404, {"error": "испытание не найдено"})
+
+    def r_vt_test_approve(self, s, body, tid=None):
+        res = self._vt(s).approve_test(tid, s.user["login"], body.get("basis", ""))
+        if res.get("status") == "error":
+            return 400, res
+        if res.get("status") == "refused":
+            s.app.store.audit(s.user["login"], s.user["role"], f"ОТКАЗ согласования испытания {tid}: метрология", tid, "data", "§4.8.4")
+            return 409, res
+        s.app.store.audit(s.user["login"], s.user["role"], f"заключение испытания {tid} согласовано", tid, "data",
+                          body.get("basis", "")[:60])
+        return 200, res
+
+    def r_vt_unification(self, s, body):
+        return 200, self._vt(s).unification()
+
+    def r_vt_readiness(self, s, body):
+        reqs = None
+        if s.app.requirements_path and os.path.exists(s.app.requirements_path):
+            reqs = json.load(open(s.app.requirements_path, encoding="utf-8")).get("requirements", [])
+        project = s.query.get("project", ["P-1"])[0]
+        res = self._vt(s).readiness(project, reqs)
+        s.app.store.audit(s.user["login"], s.user["role"], f"оценка формальной готовности {project}: уровень {res['formal_level']}/4",
+                          project, "data", "ВТ-05: оценка, не решение комиссии")
+        return 200, res
+
+    def r_vt_condition_add(self, s, body):
+        cid = body.get("id") or f"УСЛ-{int(time.time() * 1000) % 10 ** 7}"
+        s.app.store.x("INSERT OR REPLACE INTO vt_conditions VALUES(?,?,?,?,?,?,?,?)",
+                      (cid, body.get("object_id", "-"), body.get("factor", ""),
+                       body.get("project_value"), body.get("actual_value"), body.get("unit", ""),
+                       body.get("source", s.user["login"]), time.time()))
+        return 200, {"id": cid, "ok": True}
+
+    def r_vt_conditions_check(self, s, body):
+        oid = s.query.get("object_id", [""])[0]
+        if not oid:
+            return 400, {"error": "укажите object_id"}
+        return 200, self._vt(s).conditions_check(oid)
+
+    def r_vt_aging(self, s, body):
+        return 200, self._vt(s).aging()
+
+    def r_vt_panel(self, s, body):
+        return 200, self._vt(s).panel()
 
 
 class Handler(BaseHTTPRequestHandler):

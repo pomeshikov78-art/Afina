@@ -291,6 +291,112 @@ END-ISO-10303-21;"""
         self.assertAlmostEqual(g["vertices"][-1][2], 3.0)   # выдавливание вверх на 3.0
 
 
+# ============ Часть 1г: юнит-тесты G4.4 (ВТ-01…08) ============
+
+class TestVTUnit(unittest.TestCase):
+    def test_01_stage_commission_rule(self):
+        """ВТ-02: файлы ≠ этап; закрытие — только решением комиссии и при готовых материалах."""
+        from afina.vt import VTService
+        st = mem_store(); vt = VTService(st)
+        st.x("INSERT INTO vt_stages VALUES('Э-1','К-1','Этап 1',NULL,0,0,0,0,'{}',NULL,NULL,NULL,?)", (time.time(),))
+        r = vt.commission_close("Э-1", "комиссия", "протокол №1")
+        self.assertEqual(r["status"], "refused")           # материалы не готовы — комиссия не подменяет комплектность
+        for dim in ("изделие", "документация", "испытания", "комплект"):
+            vt.mark_dimension("Э-1", dim, True, evidence="акт")
+        r2 = vt.commission_close("Э-1", "комиссия", "")
+        self.assertEqual(r2["status"], "error")            # без основания — нельзя
+        r3 = vt.commission_close("Э-1", "комиссия", "протокол заседания №1")
+        self.assertEqual(r3["status"], "closed")
+        r4 = vt.mark_dimension("Э-1", "изделие", False)
+        self.assertEqual(r4["status"], "error")            # после закрытия измерения не редактируются
+        view = vt.stage_view(st.q("SELECT * FROM vt_stages WHERE id='Э-1'")[0])
+        self.assertEqual(view["status"], "Закрыт решением комиссии")
+
+    def test_02_metrology_blocks_approval(self):
+        """ВТ-03: СИ с просроченной поверкой → результаты недопустимы для подтверждения."""
+        from afina.vt import VTService
+        st = mem_store(); vt = VTService(st)
+        st.x("INSERT INTO vt_benches VALUES('СТ-1','Измеритель X','СИ','паспорт 123',?, 'зарегистрирован',?)",
+             (time.time() - 86400, time.time()))   # поверка просрочена вчера
+        reg = vt.register_test({"id": "И-1", "object_id": "OBJ-1", "bench_id": "СТ-1", "basis": "RF-03",
+                                "results": {"coverage": 91}}, "инженер")
+        self.assertIn("недопустимы", reg["metrology_warning"])
+        ap = vt.approve_test("И-1", "верификатор", "основание")
+        self.assertEqual(ap["status"], "refused")
+        # действующая поверка — согласование проходит
+        st.x("INSERT INTO vt_benches VALUES('СТ-2','Измеритель Y','СИ','паспорт 124',?, 'зарегистрирован',?)",
+             (time.time() + 30 * 86400, time.time()))
+        vt.register_test({"id": "И-2", "object_id": "OBJ-1", "bench_id": "СТ-2", "basis": "RF-03"}, "инженер")
+        ap2 = vt.approve_test("И-2", "верификатор", "протокол сверки")
+        self.assertEqual(ap2["status"], "approved")
+        pp = vt.test_passport("И-2")
+        for k in ("id", "object", "configuration", "basis", "conditions", "equipment",
+                  "results", "deviations", "conclusion", "approval"):
+            self.assertIn(k, pp)   # состав паспорта §4.8.5
+
+    def test_03_readiness_no_skipping(self):
+        """ВТ-05: уровни формальной готовности не пропускаются «через голову»."""
+        from afina.vt import VTService
+        st = mem_store(); vt = VTService(st)
+        r0 = vt.readiness("P-1")
+        self.assertEqual(r0["formal_level"], 0)            # нет объектов
+        st.x("INSERT INTO objects(id,project,class,name,x,y,z,attrs,ts_code,dat_status,source,recorded_at,created_by) VALUES('O1','P-1','COM','n',1,2,0,'{}','TS-1','Введено','т',?,'т')", (time.time(),))
+        r1 = vt.readiness("P-1")
+        self.assertEqual(r1["formal_level"], 1)            # комплектность есть, документации нет
+        st.x("INSERT INTO baselines VALUES('BL1','P-1','утверждена',?,'т','h','{}')", (time.time(),))
+        r2 = vt.readiness("P-1")
+        self.assertEqual(r2["formal_level"], 2)            # L3: реестр требований не загружен → оценка невозможна
+        self.assertFalse(r2["gates"][2]["passed"])
+        reqs = [{"id": "RF-03"}, {"id": "DGT-002"}]
+        st.x("INSERT INTO vt_tests VALUES('И-9','O1','СТ-2','RF-03','','','','{}','{}','{}','[]','','Не согласован',?,'т')", (time.time(),))
+        r3 = vt.readiness("P-1", reqs)
+        self.assertEqual(r3["formal_level"], 2)            # DGT-002 не покрыто — L3 не пройден
+        self.assertIn("DGT-002", r3["gates"][2]["uncovered_sample"])
+        self.assertIn("оценка", r3["note"].lower())        # честная маркировка
+
+    def test_04_conditions_and_factors(self):
+        """ВТ-06: 10 факторов, сопоставление проект↔факт, оба значения сохраняются."""
+        from afina.vt import VTService, FACTORS
+        st = mem_store(); vt = VTService(st)
+        st.x("INSERT INTO vt_conditions VALUES('У1','O1','Температура',25.0,41.5,'°C','измерение',?)", (time.time(),))
+        st.x("INSERT INTO vt_conditions VALUES('У2','O1','Влажность',60.0,61.0,'%','измерение',?)", (time.time(),))
+        r = vt.conditions_check("O1")
+        by = {x["factor"]: x for x in r["factors"]}
+        self.assertEqual(by["Температура"]["status"], "отклонение")
+        self.assertEqual(by["Влажность"]["status"], "в допуске")
+        self.assertEqual(len(r["missing_factors"]), len(FACTORS) - 2)
+
+    def test_05_aging_and_unification(self):
+        """ВТ-07/ВТ-04: риски старения с вариантами реакции; дубли и заимствование."""
+        from afina.vt import VTService
+        st = mem_store(); vt = VTService(st)
+        st.x("INSERT INTO equipment VALUES('EQ-A','COM','Радио А','Завод-1','РФ',1990,2010,'УКВ',10,NULL,'измерено','эксплуатируется','открытый','источник','{}')")
+        st.x("INSERT INTO equipment VALUES('EQ-B','COM','Радио А','Завод-1','РФ',2000,NULL,'УКВ',10,NULL,'измерено','эксплуатируется','открытый','источник','{}')")
+        st.x("INSERT INTO equipment VALUES('EQ-C','COM','Радио C','Завод-1','РФ',2010,NULL,'КВ',10,NULL,'не измерено','эксплуатируется','открытый','источник','{}')")
+        st.x("INSERT INTO objects(id,project,class,name,x,y,z,attrs,source,recorded_at,created_by) VALUES('O1','P-1','COM','n',1,2,0,?,'т',?,'т')",
+             (json.dumps({"eq": "EQ-A"}), time.time()))
+        ag = vt.aging()
+        risks = {r["risk"] for r in ag["risks"]}
+        self.assertIn("EOL", risks)
+        self.assertIn("Единственный поставщик", risks)     # Завод-1 = 100 % каталога
+        self.assertTrue(all(r["reactions"] for r in ag["risks"]))
+        un = vt.unification()
+        self.assertTrue(any(len(v) > 1 for v in un["duplicates"].values()))   # «Радио А» ×2
+        self.assertEqual(un["reuse_top"][0]["equipment"], "EQ-A")
+        self.assertTrue(any(c["equipment"] == "EQ-A" and c["affected_objects"] == ["O1"]
+                            for c in un["eol_consequences"]))
+
+    def test_06_panel_sections(self):
+        """ВТ-08: панель руководителя — 8 разделов из первичных реестров."""
+        from afina.vt import VTService
+        st = mem_store()
+        p = VTService(st).panel()
+        for k in ("разработка", "документация", "испытания", "конфигурация",
+                  "производство", "надёжность", "стоимость_сроки", "ИБ"):
+            self.assertIn(k, p)
+        self.assertIn("audit_chain", p["ИБ"])
+
+
 # ============ Часть 2: сквозные HTTP-тесты G4 ============
 PORT = 8496
 BASE = f"http://127.0.0.1:{PORT}/api/v1"
@@ -319,9 +425,11 @@ class TestG4E2E(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from afina.server.app import create_server
+        from afina.catalog import seed
         cls.td = tempfile.TemporaryDirectory()
         db = os.path.join(cls.td.name, "g4.db")
         cls.httpd, cls.app = create_server(db_path=db, port=PORT)
+        seed.build(cls.app.store)  # каталог средств связи и ОШС (п.14) — нужен ВТ-04/07
         cls.th = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.th.start()
         time.sleep(0.3)
@@ -329,8 +437,12 @@ class TestG4E2E(unittest.TestCase):
         cls.at = call("POST", "/login", {"login": "admin", "password": "s3cr3t!"}, expect=200)[1]["token"]
         call("POST", "/register", {"login": "eng1", "password": "p1", "role": "Инженер-расчётчик"}, token=cls.at, expect=200)
         call("POST", "/register", {"login": "ver1", "password": "p2", "role": "Инженер-верификатор"}, token=cls.at, expect=200)
+        call("POST", "/register", {"login": "appr1", "password": "p3", "role": "Уполномоченный утверждающий"}, token=cls.at, expect=200)
+        call("POST", "/register", {"login": "pm1", "password": "p5", "role": "Руководитель программы"}, token=cls.at, expect=200)
         cls.et = call("POST", "/login", {"login": "eng1", "password": "p1"}, expect=200)[1]["token"]
         cls.vt = call("POST", "/login", {"login": "ver1", "password": "p2"}, expect=200)[1]["token"]
+        cls.ap = call("POST", "/login", {"login": "appr1", "password": "p3"}, expect=200)[1]["token"]
+        cls.pt = call("POST", "/login", {"login": "pm1", "password": "p5"}, expect=200)[1]["token"]
 
     @classmethod
     def tearDownClass(cls):
@@ -472,6 +584,63 @@ class TestG4E2E(unittest.TestCase):
         self.assertEqual(d["status"], "disabled")
         lst = call("GET", "/surrogates", token=self.et, expect=200)[1]
         self.assertEqual(lst["surrogates"][0]["disabled"], 1)
+
+    def test_06_vt_profile_e2e(self):
+        """G4.4: ВТ-01…08 через REST — роли, комиссия, метрология, панель."""
+        call("POST", "/register", {"login": "dadm2", "password": "p6", "role": "Администратор данных"},
+             token=self.at, expect=200)
+        dmt = call("POST", "/login", {"login": "dadm2", "password": "p6"}, expect=200)[1]["token"]
+        # ВТ-01: участники и передача комплекта
+        call("POST", "/vt/participants", {"id": "ORG-1", "org": "НПО «Связь»", "role": "головной",
+                                          "zone": "разработка РЭС"}, token=dmt, expect=200)
+        tr = call("POST", "/vt/transfers", {"package_name": "комплект ПД-1", "from_org": "НПО «Связь»",
+                                            "to_org": "ЗАКАЗЧИК", "category": "ВНУТРЕННЯЯ", "items": 3},
+                  token=self.et, expect=200)[1]
+        self.assertEqual(len(tr["sha256"]), 64)
+        coop = call("GET", "/vt/cooperation", token=self.pt, expect=200)[1]
+        self.assertEqual(len(coop["participants"]), 1)
+        # ВТ-02: этап закрывает ТОЛЬКО уполномоченный и ТОЛЬКО при готовых материалах
+        call("POST", "/vt/stages", {"id": "Э-100", "contract": "К-2026", "title": "Эскизный проект"},
+             token=self.pt, expect=200)
+        call("POST", "/vt/stages/Э-100/commission", {"basis": "протокол"}, token=self.ap, expect=409)  # материалы не готовы
+        for dim in ("изделие", "документация", "испытания", "комплект"):
+            call("POST", "/vt/stages/Э-100/mark", {"dimension": dim, "value": True, "evidence": "акт"},
+                 token=self.et, expect=200)
+        call("POST", "/vt/stages/Э-100/commission", {"basis": "протокол"}, token=self.et, expect=403)  # роль без approve
+        call("POST", "/vt/stages/Э-100/commission", {"basis": "протокол заседания комиссии №4"},
+             token=self.ap, expect=200)
+        stages = call("GET", "/vt/stages", token=self.pt, expect=200)[1]["stages"]
+        self.assertEqual(stages[0]["status"], "Закрыт решением комиссии")
+        # ВТ-03: стенд с просроченной поверкой блокирует согласование
+        call("POST", "/vt/benches", {"id": "СТ-100", "name": "Анализатор спектра", "kind": "СИ",
+                                     "passport": "ПС-1", "calib_due": time.time() - 100}, token=dmt, expect=200)
+        reg = call("POST", "/vt/tests", {"id": "И-100", "object_id": "OBJ-G4", "bench_id": "СТ-100",
+                                         "basis": "RF-03", "results": {"coverage_pct": 92}}, token=self.et, expect=200)[1]
+        self.assertIn("недопустимы", reg["metrology_warning"])
+        call("POST", "/vt/tests/И-100/approve", {"basis": "х"}, token=self.vt, expect=409)
+        pp = call("GET", "/vt/tests/И-100/passport", token=self.et, expect=200)[1]
+        self.assertEqual(pp["id"], "И-100")
+        self.assertIn("просрочена", pp["equipment"]["metrology"])
+        # ВТ-04/07: унификация и старение по загруженному каталогу
+        un = call("GET", "/vt/unification", token=self.et, expect=200)[1]
+        self.assertIn("reuse_rate_pct", un)
+        ag = call("GET", "/vt/aging", token=self.et, expect=200)[1]
+        self.assertTrue(ag["risks"])   # каталог 1940–2036: EOL и неподтверждённые данные обязаны найтись
+        self.assertTrue(all("reactions" in r for r in ag["risks"]))
+        # ВТ-05/06/08
+        rd = call("GET", "/vt/readiness", token=self.pt, expect=200)[1]
+        self.assertIn(rd["formal_level"], (0, 1, 2, 3, 4))
+        self.assertEqual(len(rd["gates"]), 4)
+        call("POST", "/vt/conditions", {"object_id": "OBJ-G4", "factor": "Температура",
+                                        "project_value": 25.0, "actual_value": 44.0, "unit": "°C"},
+             token=self.et, expect=200)
+        cc = call("GET", "/vt/conditions?object_id=OBJ-G4", token=self.et, expect=200)[1]
+        self.assertEqual(cc["factors"][0]["status"], "отклонение")
+        pn = call("GET", "/vt/panel", token=self.pt, expect=200)[1]
+        for k in ("разработка", "документация", "испытания", "конфигурация",
+                  "производство", "надёжность", "стоимость_сроки", "ИБ"):
+            self.assertIn(k, pn)
+        self.assertGreaterEqual(pn["производство"]["equipment"], 49)   # каталог п.14 загружен
 
 
 if __name__ == "__main__":

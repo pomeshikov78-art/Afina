@@ -52,6 +52,20 @@ CREATE TABLE IF NOT EXISTS scenarios(id TEXT PRIMARY KEY, object_id TEXT, kind T
 CREATE TABLE IF NOT EXISTS surrogates(id TEXT PRIMARY KEY, model_ref TEXT, kind TEXT, payload TEXT,
   status TEXT DEFAULT 'Разрабатывается', disabled INTEGER DEFAULT 0, compare_result TEXT,
   validated_by TEXT, validation_basis TEXT, created REAL, created_by TEXT);
+CREATE TABLE IF NOT EXISTS vt_participants(id TEXT PRIMARY KEY, org TEXT, role TEXT, zone TEXT,
+  contact TEXT, created REAL, created_by TEXT);
+CREATE TABLE IF NOT EXISTS vt_transfers(id TEXT PRIMARY KEY, package TEXT, from_org TEXT, to_org TEXT,
+  category TEXT, sha256 TEXT, items INT, created REAL, created_by TEXT);
+CREATE TABLE IF NOT EXISTS vt_stages(id TEXT PRIMARY KEY, contract TEXT, title TEXT, due REAL,
+  product INTEGER DEFAULT 0, docs INTEGER DEFAULT 0, tests INTEGER DEFAULT 0, kit INTEGER DEFAULT 0,
+  evidence TEXT, commission TEXT, commission_by TEXT, commission_basis TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS vt_benches(id TEXT PRIMARY KEY, name TEXT, kind TEXT, passport TEXT,
+  calib_due REAL, status TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS vt_tests(id TEXT PRIMARY KEY, object_id TEXT, bench_id TEXT, basis TEXT,
+  config_ref TEXT, method_ref TEXT, software TEXT, conditions TEXT, raw TEXT, results TEXT,
+  deviations TEXT, conclusion TEXT, approval TEXT DEFAULT 'Не согласован', created REAL, created_by TEXT);
+CREATE TABLE IF NOT EXISTS vt_conditions(id TEXT PRIMARY KEY, object_id TEXT, factor TEXT,
+  project_value REAL, actual_value REAL, unit TEXT, source TEXT, created REAL);
 """
 
 # RBAC-матрица (Приложение Н, G0.4)
