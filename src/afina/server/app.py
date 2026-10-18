@@ -234,6 +234,9 @@ class AfinaApp:
         add("POST", "/game/missions/([\\w-]+)/start", self.r_mission_start)
         add("POST", "/game/missions/([\\w-]+)/check", self.r_mission_check)
         add("POST", "/game/missions/([\\w-]+)/hint", self.r_mission_hint)
+        # ---- G4.6: аналитика руководителя ----
+        add("GET", "/analytics/trends", self.r_analytics_trends)
+        add("POST", "/surrogate/demo_train", self.r_surrogate_demo_train, op="run_calc")
         return R
 
     # ---------- обработчики ----------
@@ -945,6 +948,54 @@ class AfinaApp:
         from afina.game import Missions
         mid = urllib.parse.unquote(mid)
         return 200, Missions().hint(mid, int(body.get("seed", 42)), int(body.get("level", 1)))
+
+    # ================= G4.6: аналитика руководителя =================
+    def r_analytics_trends(self, s, body):
+        days = max(1, min(int(s.query.get("days", ["30"])[0]), 365))
+        since = time.time() - days * 86400
+
+        def series(sql):
+            return {r["d"]: r["c"] for r in s.app.store.q(sql, (since,))}
+        ser = {
+            "объекты": series("SELECT strftime('%Y-%m-%d', recorded_at, 'unixepoch') d, COUNT(*) c FROM objects WHERE recorded_at>=? GROUP BY d"),
+            "расчёты": series("SELECT strftime('%Y-%m-%d', created, 'unixepoch') d, COUNT(*) c FROM calcs WHERE created>=? GROUP BY d"),
+            "замечания": series("SELECT strftime('%Y-%m-%d', created, 'unixepoch') d, COUNT(*) c FROM zam WHERE created>=? GROUP BY d"),
+            "изменения": series("SELECT strftime('%Y-%m-%d', created, 'unixepoch') d, COUNT(*) c FROM changes WHERE created>=? GROUP BY d"),
+            "сценарии": series("SELECT strftime('%Y-%m-%d', created, 'unixepoch') d, COUNT(*) c FROM scenarios WHERE created>=? GROUP BY d"),
+            "испытания": series("SELECT strftime('%Y-%m-%d', created, 'unixepoch') d, COUNT(*) c FROM vt_tests WHERE created>=? GROUP BY d"),
+            "иб_отказы": series("SELECT strftime('%Y-%m-%d', ts, 'unixepoch') d, COUNT(*) c FROM audit WHERE ts>=? AND (class='sec' OR action LIKE 'ОТКАЗ%') GROUP BY d"),
+        }
+        totals = {k: sum(v.values()) for k, v in ser.items()}
+        return 200, {"days": days, "series": ser, "totals": totals,
+                     "note": "агрегаты первичных реестров; каждый показатель раскрывается до записей (ВТ-08)"}
+
+    def r_surrogate_demo_train(self, s, body):
+        """Демонстрационное обучение суррогата НА ПРОВЕРЕННОМ основном решателе RF-01
+        (сетка внутри домена применимости — MOD-003 соблюдается ядром)."""
+        from afina.eng6.surrogate import PolynomialSurrogate, rf01_solver
+        model_key = body.get("model_key", "OKUMURA_HATA")
+        sid = body.get("id", f"SUR-RF01-{model_key}")
+        solver = rf01_solver(model_key, body.get("env", "urban"))
+        pts = []
+        try:
+            for f in (200, 500, 900, 1200, 1500):
+                for d in (1, 3, 7, 12, 18):
+                    for hb in (30, 60, 120):
+                        for hm in (1, 2, 4):
+                            pts.append([f, d, hb, hm, solver([f, d, hb, hm])])
+        except Exception as e:
+            return 400, {"error": f"основной решатель отклонил сетку (MOD-003): {e!r} — суррогат не обучается"}
+        sur = PolynomialSurrogate(sid, f"RF-01/{model_key}", 2, ["f_mhz", "d_km", "h_bs", "h_ms"])
+        res = sur.train(pts)
+        if res["status"] != "trained":
+            return 200, res
+        s.app.store.x("""INSERT OR REPLACE INTO surrogates(id,model_ref,kind,payload,status,disabled,created,created_by)
+                         VALUES(?,?,?,?,?,0,?,?)""",
+                      (sid, sur.model_ref, "poly2", json.dumps(sur.to_dict(), ensure_ascii=False),
+                       sur.status, time.time(), s.user["login"]))
+        s.app.store.audit(s.user["login"], s.user["role"], f"демо-обучение суррогата {sid} на решателе RF-01", sid, "data",
+                          f"{len(pts)} точек, RMSE {res['rmse']} дБ; статус «Проверяется»")
+        return 200, res
 
 
 class Handler(BaseHTTPRequestHandler):

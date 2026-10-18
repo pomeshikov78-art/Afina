@@ -45,6 +45,7 @@
   .st-r{background:rgba(248,113,113,.1);color:var(--red);border:1px solid rgba(248,113,113,.3)}
   .st-v{background:rgba(167,139,250,.12);color:var(--violet);border:1px solid rgba(167,139,250,.35)}
   .st-c{background:rgba(103,232,249,.1);color:var(--cyan);border:1px solid rgba(103,232,249,.3)}
+  .st-c{background:rgba(103,232,249,.1);color:var(--cyan);border:1px solid rgba(103,232,249,.3)}
   .st-n{background:rgba(143,136,173,.1);color:var(--dim);border:1px solid var(--line2)}
   .scene{flex:1;position:relative;min-height:0;background:radial-gradient(900px 560px at 50% 40%,#171328 0%,var(--bg) 75%)}
   .scene canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
@@ -85,6 +86,7 @@
       <button data-v="catalog">Каталог КСИМ-ДД</button>
       <button data-v="registry">Реестры</button>
       <button data-v="lc">Жизненный цикл · G3</button>
+      <button data-v="g4">Расширение · G4</button>
       <button data-v="ntf">Уведомления</button>
       <button data-v="audit">Аудит</button>
       <button data-v="ai">ИИ-помощник</button>
@@ -223,6 +225,88 @@
             <button class="btn pri" onclick="createConflict()">⚡ Конфликт</button>
           </div>
           <table><thead><tr><th>ID</th><th>Объект.поле</th><th>Значения (происхождение)</th><th>Статус</th><th>Арбитраж</th></tr></thead><tbody id="cfBody"></tbody></table>
+        </div>
+      </div>
+    </div>
+    <!-- РАСШИРЕНИЕ G4 -->
+    <div class="view" id="view-g4">
+      <div class="content">
+        <div class="panelbox">
+          <div class="ph2">Панель руководителя · ВТ-08 <small>8 разделов из первичных реестров · готовность — оценка формальная, комиссия не подменяется (§4.9)</small>
+            <button class="btn" onclick="loadG4()">⟳</button></div>
+          <div id="vtPanel" style="padding:9px 13px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:10.5px"></div>
+          <div id="vtReady" style="padding:0 13px 8px"></div>
+          <div id="trendBox" style="padding:0 13px 10px"></div>
+        </div>
+        <div class="panelbox">
+          <div class="ph2">Сценарное моделирование · DT-5 <small>результат ВСЕГДА «оценка (не факт)» · DT-5 — только после независимой проверки сценария · базовая линия не изменяется (DGT-002)</small></div>
+          <div class="row" style="padding:9px 13px">
+            <input id="scOid" placeholder="ID объекта" style="width:130px">
+            <select id="scKind" style="width:190px">
+              <option value="param">param — what-if, %</option>
+              <option value="trend">trend — прогноз тренда</option>
+              <option value="degradation">degradation — REL-01</option>
+            </select>
+            <input id="scParams" value='{"metric":"load_pct","delta_pct":15,"limit":80}' style="flex:1;font-family:monospace;font-size:10px">
+            <button class="btn pri" onclick="runScenario()">▶ Сценарий</button>
+            <button class="btn" onclick="aiSuggest()">ИИ: предложить</button>
+          </div>
+          <div id="scOut" style="padding:0 13px 8px"></div>
+          <table><thead><tr><th>ID</th><th>Объект</th><th>Вид</th><th>Параметры</th><th>Статус</th><th>Проверен</th><th>Действие</th></tr></thead><tbody id="scBody"></tbody></table>
+        </div>
+        <div class="panelbox">
+          <div class="ph2">Оптимизация OPT-01 · LCC-01 <small>ENG-006: нарушитель жёсткого ограничения не может быть «лучшим» · Парето и взвешенная оценка — раздельно</small></div>
+          <div class="row" style="padding:9px 13px">
+            <textarea id="optJson" style="flex:1;height:64px;font-family:monospace;font-size:10px" spellcheck="false">{"variants":[{"id":"В1","cost":100,"cover":80,"vendor":"РФ"},{"id":"В2","cost":40,"cover":97,"vendor":"неизвестен"},{"id":"В3","cost":130,"cover":74,"vendor":"РФ"}],
+"criteria":[{"key":"cost","name":"Стоимость","direction":"min","weight":2,"hard_max":150},{"key":"cover","name":"Покрытие %","direction":"max","weight":1,"hard_min":60}],
+"constraints":[{"type":"subset_of","field":"vendor","values":["РФ"]}]}</textarea>
+            <button class="btn pri" onclick="runOpt()">▶ OPT-01</button>
+            <button class="btn" onclick="runLcc()">LCC-01 (демо)</button>
+          </div>
+          <div id="optOut" style="padding:0 13px 10px"></div>
+        </div>
+        <div class="panelbox">
+          <div class="ph2">Co-Simulation ENG-005 · Суррогаты MOD-006 <small>ID сценария, единицы, версии решателей; суррогат маркируется и не равен физическому решателю</small></div>
+          <div class="row" style="padding:9px 13px">
+            <input id="cosimSeed" value='{"w_nom":2500,"w_peak":4200,"t_ambient_c":30,"t_limit_c":40,"cooling_w":2400,"mtbf_h":9000,"mttr_h":5}' style="flex:1;font-family:monospace;font-size:10px">
+            <button class="btn pri" onclick="runCosim()">▶ COSIM-01</button>
+            <button class="btn" onclick="demoTrain()">Обучить суррогат на RF-01</button>
+          </div>
+          <div id="cosimOut" style="padding:0 13px 8px"></div>
+          <div class="row" style="padding:0 13px 9px">
+            <input id="surId" placeholder="SUR-RF01-OKUMURA_HATA" style="width:200px">
+            <input id="surX" value="900,5,60,2" placeholder="f_mhz,d_km,h_bs,h_ms" style="width:170px;font-family:monospace;font-size:10px">
+            <button class="btn" onclick="surPredict()">Предсказать (суррогат)</button>
+          </div>
+          <table><thead><tr><th>ID</th><th>Ссылка решателя</th><th>Статус</th><th>Отключён</th></tr></thead><tbody id="surBody"></tbody></table>
+        </div>
+        <div class="panelbox">
+          <div class="ph2">Военно-технический профиль · ВТ-01…07 <small>этап закрывает ТОЛЬКО комиссия при готовых материалах · просроченная поверка СИ блокирует согласование (§4.8.4)</small></div>
+          <div class="row" style="padding:9px 13px">
+            <input id="stTitle" placeholder="название этапа" style="flex:1">
+            <input id="stContract" placeholder="контракт" style="width:130px">
+            <button class="btn pri" onclick="vtStageCreate()">＋ Этап</button>
+            <button class="btn" onclick="vtLoadAll()">⟳ Реестры ВТ</button>
+          </div>
+          <table><thead><tr><th>Этап</th><th>Материалы (изделие/док/исп/комплект)</th><th>Статус</th><th>Действия</th></tr></thead><tbody id="vtStageBody"></tbody></table>
+          <div id="vtAging" style="padding:6px 13px;font-size:10.5px"></div>
+          <div id="vtUni" style="padding:0 13px 10px;font-size:10.5px"></div>
+        </div>
+        <div class="panelbox">
+          <div class="ph2">Полигон · Миссии · Баллы · §4.11 <small>баллы только за проверяемый результат; переход по полигону — по инженерным критериям, не по очкам</small></div>
+          <div id="polyBox" style="padding:9px 13px"></div>
+          <div class="row" style="padding:0 13px 9px">
+            <select id="missionSel" style="width:250px"></select>
+            <input id="missionSeed" value="42" style="width:60px" title="seed">
+            <button class="btn pri" onclick="missionStart()">▶ Миссия</button>
+            <input id="missionAns" placeholder="ответ…" style="flex:1">
+            <button class="btn" onclick="missionCheck()">Проверить</button>
+            <button class="btn" onclick="missionHint(1)">Подсказка 1</button>
+            <button class="btn" onclick="missionHint(2)">2</button>
+            <button class="btn" onclick="missionHint(3)">3</button>
+          </div>
+          <div id="missionBox" style="padding:0 13px 8px;font-size:11px"></div>
+          <table><thead><tr><th>Пользователь</th><th>Баллы</th><th>Компетенция</th><th>Начислений</th><th>Отозвано</th></tr></thead><tbody id="scoreBody"></tbody></table>
         </div>
       </div>
     </div>
@@ -430,6 +514,7 @@ function tab(name,btn){
   if(name==='catalog')loadCatalog();
   if(name==='registry'){loadObjects();loadZam();}
   if(name==='lc'){loadChanges();loadRules();loadConflicts();}
+  if(name==='g4')loadG4();
   if(name==='ntf')loadNtf();
   if(name==='audit')loadAudit();
   if(name==='scene')setTimeout(resizeCv,30);
@@ -784,6 +869,265 @@ async function resolveConflict(cid){
     if(r.error)toast('Арбитраж отклонён: '+r.error,'err');else toast(cid+' решён в пользу '+r.winner+'; проигравшие значения сохранены','ok');
     loadConflicts();
   }catch(e){toast('Арбитраж: '+e.message,'err');}
+}
+
+/* ================= РАСШИРЕНИЕ · G4 ================= */
+async function pollCalc(jid,cb){
+  for(let i=0;i<120;i++){
+    await new Promise(r=>setTimeout(r,250));
+    try{
+      const st=await api('GET','/calc/'+jid);
+      if(st.status==='done'){cb(st.result);return;}
+      if(st.status==='error'){toast('Расчёт завершился ошибкой: '+(st.error||'—')+' — результат как достоверный не выдаётся','err');return;}
+    }catch(e){}
+  }
+  toast('Расчёт не завершился за отведённое время','err');
+}
+async function loadG4(){
+  vtLoadPanel();vtLoadReady();loadTrends();loadScenarios();loadSurrogates();vtLoadAll();loadPolygon();loadScores();loadMissions();
+}
+/* ---- ВТ-08 панель + готовность + тренды ---- */
+async function vtLoadPanel(){
+  try{
+    const p=await api('GET','/vt/panel');
+    const card=(t,o)=>'<div style="border:1px solid var(--line);border-radius:8px;padding:7px 9px"><b style="color:var(--cyan)">'+esc(t)+'</b><br>'+
+      Object.entries(o).map(([k,v])=>'<span style="color:var(--dim)">'+esc(k)+':</span> '+esc(typeof v==='object'?JSON.stringify(v):v)).join('<br>')+'</div>';
+    document.getElementById('vtPanel').innerHTML=Object.entries(p).filter(([k])=>!['generated','note'].includes(k)).map(([k,v])=>card(k,v)).join('');
+  }catch(e){document.getElementById('vtPanel').innerHTML='<span style="color:var(--dim)">панель недоступна: '+esc(e.message)+'</span>';}
+}
+async function vtLoadReady(){
+  try{
+    const r=await api('GET','/vt/readiness');
+    let h='<div class="row" style="gap:8px"><b>Формальная готовность к предъявлению (ВТ-05):</b> <span class="st st-c">уровень '+r.formal_level+' из 4</span></div><div style="font-size:10.5px;margin-top:5px">';
+    r.gates.forEach((g,i)=>{h+='<div>'+(g.passed?'<span style="color:var(--green)">✔</span>':'<span style="color:var(--amber)">✘</span>')+' <b>У'+(i+1)+'</b> '+esc(g.text)+'</div>';});
+    document.getElementById('vtReady').innerHTML=h+'</div><div style="font-size:10px;color:var(--dim)">'+esc(r.note)+'</div>';
+  }catch(e){}
+}
+async function loadTrends(){
+  try{
+    const t=await api('GET','/analytics/trends?days=14');
+    const days=[...new Set(Object.values(t.series).flatMap(o=>Object.keys(o)))].sort();
+    if(!days.length){document.getElementById('trendBox').innerHTML='<span style="color:var(--dim);font-size:10.5px">тренды: за последние 14 дней событий нет</span>';return;}
+    const keys=Object.keys(t.series),colors={'расчёты':'#67e8f9','объекты':'#a78bfa','замечания':'#e0a030','испытания':'#8fbf3f','сценарии':'#b02a1f','изменения':'#9f8fe0','иб_отказы':'#ff7b6b'};
+    const maxV=Math.max(1,...days.map(d=>keys.reduce((a,k)=>a+(t.series[k][d]||0),0)));
+    let svg='<svg width="100%" height="72" style="display:block">';
+    const bw=Math.max(6,(700/days.length)-4);
+    days.forEach((d,i)=>{
+      let y=64;
+      keys.forEach(k=>{const v=t.series[k][d]||0;if(!v)return;const h=Math.max(2,v/maxV*56);y-=h;
+        svg+='<rect x="'+(8+i*(bw+4))+'" y="'+y+'" width="'+bw+'" height="'+h+'" fill="'+(colors[k]||'#888')+'" opacity="0.85"><title>'+esc(d+' · '+k+': '+v)+'</title></rect>';});
+    });
+    svg+='</svg>';
+    const leg=keys.map(k=>'<span style="margin-right:8px"><span style="display:inline-block;width:8px;height:8px;background:'+(colors[k]||'#888')+';border-radius:2px"></span> '+esc(k)+'</span>').join('');
+    document.getElementById('trendBox').innerHTML='<div style="font-size:10px;color:var(--dim);margin-bottom:2px">Активность по дням (агрегаты первичных реестров)</div>'+svg+'<div style="font-size:9.5px;color:var(--dim)">'+leg+'</div>';
+  }catch(e){}
+}
+/* ---- сценарии DT-5 ---- */
+async function runScenario(){
+  const oid=document.getElementById('scOid').value.trim();
+  if(!oid)return toast('Укажите ID объекта','err');
+  let params;try{params=JSON.parse(document.getElementById('scParams').value);}catch(e){return toast('Параметры — не JSON','err');}
+  try{
+    const r=await api('POST','/twins/'+encodeURIComponent(oid)+'/scenario',{kind:document.getElementById('scKind').value,params});
+    if(r.status==='insufficient_data')toast('Недостаточно данных: '+r.note,'err');
+    else if(r.error)toast('Сценарий отклонён: '+r.error,'err');
+    else{document.getElementById('scOut').innerHTML='<pre style="font-size:10px;max-height:150px;overflow:auto;background:var(--panel2);padding:7px;border-radius:6px">'+esc(JSON.stringify(r.result,null,1))+'</pre><div style="font-size:10px;color:var(--dim)">'+esc(r.marked)+' · '+esc(r.rule||'')+'</div>';toast('Сценарий '+r.id+' выполнен — результат ОЦЕНКА','ok');}
+    loadScenarios();
+  }catch(e){toast('Сценарий: '+e.message,'err');}
+}
+async function loadScenarios(){
+  try{
+    const r=await api('GET','/scenarios');
+    document.getElementById('scBody').innerHTML=r.scenarios.map(x=>
+      '<tr><td class="mono">'+esc(x.id)+'</td><td class="mono">'+esc(x.object_id)+'</td><td>'+esc(x.kind)+'</td>'+
+      '<td class="mono" style="font-size:9.5px">'+esc(JSON.stringify(x.params))+'</td>'+
+      '<td><span class="st st-a">'+esc(x.marked)+'</span></td>'+
+      '<td>'+(x.validated?'<span class="st st-g">проверен</span>':'<span class="st">нет</span>')+'</td>'+
+      '<td>'+(x.validated?'':'<button class="btn" onclick="validateSc(\''+x.id+'\')">Проверить (verify)</button>')+'</td></tr>').join('')
+      ||'<tr><td colspan="7" style="color:var(--dim)">сценариев нет</td></tr>';
+  }catch(e){}
+}
+async function validateSc(sid){
+  const basis=prompt('Основание независимой проверки сценария '+sid+' (обязательно):');
+  if(!basis)return;
+  try{const r=await api('POST','/scenarios/'+encodeURIComponent(sid)+'/validate',{basis});toast(r.status==='validated'?'Сценарий проверен — учтён в критерии DT-5':('Отказ: '+(r.error||'')),r.status==='validated'?'ok':'err');loadScenarios();}
+  catch(e){toast('Проверка: '+e.message,'err');}
+}
+async function aiSuggest(){
+  const oid=document.getElementById('scOid').value.trim();
+  if(!oid)return toast('Укажите ID объекта','err');
+  try{
+    const r=await api('POST','/ai/suggest',{object_id:oid});
+    if(r.status==='disabled')return toast('ИИ-слой отключён (AI-003)','err');
+    document.getElementById('scOut').innerHTML='<b style="font-size:11px">ИИ-предложение (оценка, источники в ответе):</b><pre style="font-size:10px;background:var(--panel2);padding:7px;border-radius:6px">'+esc(JSON.stringify(r.suggestions,null,1))+'</pre><div style="font-size:9.5px;color:var(--dim)">'+esc((r.limitations||[]).join(' · '))+'</div>';
+  }catch(e){toast('ИИ: '+e.message,'err');}
+}
+/* ---- OPT-01 / LCC-01 ---- */
+async function runOpt(){
+  let payload;try{payload=JSON.parse(document.getElementById('optJson').value);}catch(e){return toast('Варианты/критерии — не JSON','err');}
+  payload.function='OPT-01';
+  try{
+    const {job_id}=await api('POST','/calc',payload);
+    toast('OPT-01 в очереди: '+job_id,'ok');
+    pollCalc(job_id,res=>{
+      let h='<div class="row" style="gap:8px"><span class="st st-g">допустимых: '+res.feasible_count+'</span><span class="st st-a">отклонено: '+res.rejected_count+'</span><b>Парето: '+esc((res.pareto_front||[]).join(', ')||'—')+'</b></div>';
+      h+='<table><thead><tr><th>Ранг</th><th>Вариант</th><th>Балл</th><th>Показатели</th></tr></thead><tbody>'+
+        (res.ranked||[]).map((v,i)=>'<tr><td>'+(i+1)+'</td><td class="mono">'+esc(v.id)+'</td><td><b>'+v.score+'</b></td><td class="mono" style="font-size:9.5px">'+esc(JSON.stringify(v))+'</td></tr>').join('')+'</tbody></table>';
+      if(res.rejected&&res.rejected.length)h+='<div style="margin-top:6px;font-size:10.5px"><b style="color:var(--amber)">Отклонённые (жёсткие ограничения — ENG-006):</b><br>'+res.rejected.map(r=>esc(r.variant.id)+': '+esc(r.reason)).join('<br>')+'</div>';
+      h+='<div style="font-size:10px;color:var(--dim);margin-top:5px">'+esc(res.note)+' · паспорт '+esc(res.passport&&res.passport.run_id||'')+'</div>';
+      document.getElementById('optOut').innerHTML=h;
+    });
+  }catch(e){toast('OPT-01: '+e.message,'err');}
+}
+async function runLcc(){
+  try{
+    const {job_id}=await api('POST','/calc',{function:'LCC-01',capex:1200000,years:10,opex_per_year:150000,discount:0.08,disposal:60000});
+    pollCalc(job_id,res=>{
+      document.getElementById('optOut').innerHTML='<b>LCC-01 (TCO):</b> '+esc(res.tco)+' ₽ · чувствительность −20 % OPEX: '+esc(res.tco_sensitivity.minus20_opex)+' / +20 %: '+esc(res.tco_sensitivity.plus20_opex)+' · горизонт '+res.years+' лет, ставка '+res.discount;
+    });
+  }catch(e){toast('LCC-01: '+e.message,'err');}
+}
+/* ---- Co-Simulation и суррогаты ---- */
+async function runCosim(){
+  let seed;try{seed=JSON.parse(document.getElementById('cosimSeed').value);}catch(e){return toast('Seed — не JSON','err');}
+  try{
+    const {job_id}=await api('POST','/calc',{function:'COSIM-01',scenario_id:'CS-CLIENT-'+Date.now()%100000,seed});
+    pollCalc(job_id,res=>{
+      let h=res.ok?'<span class="st st-g">цепочка PWR-01→THM-01→REL-01 сошлась</span>':'<span class="st st-a">прогон не завершён: ошибка решателя не подменяется значением</span>';
+      h+='<div style="font-size:10px;color:var(--dim);margin:4px 0">сценарий '+esc(res.scenario_id)+' · единицы: '+esc(JSON.stringify(res.unit_checks))+' · версии: '+esc(JSON.stringify(res.versions))+'</div>';
+      h+='<table><thead><tr><th>Решатель</th><th>Версия</th><th>Выходы / ошибка</th></tr></thead><tbody>'+
+        (res.log||[]).map(l=>'<tr><td class="mono">'+esc(l.solver)+'</td><td>'+esc(l.version||'')+'</td><td class="mono" style="font-size:9.5px">'+esc(JSON.stringify(l.outputs||l.error))+'</td></tr>').join('')+'</tbody></table>';
+      if(res.data)h+='<div style="font-size:10.5px;margin-top:4px">Итог: t шкафа '+esc(Math.round((res.data.t_cabinet_c||0)*10)/10)+' °C · доступность '+esc(res.data.availability)+'</div>';
+      document.getElementById('cosimOut').innerHTML=h;
+    });
+  }catch(e){toast('COSIM-01: '+e.message,'err');}
+}
+async function demoTrain(){
+  try{
+    const r=await api('POST','/surrogate/demo_train',{model_key:'OKUMURA_HATA'});
+    if(r.status==='trained')toast('Суррогат '+r.id+' обучен на '+r.n_points+' точках RF-01: RMSE '+r.rmse+' дБ · статус «Проверяется» · '+r.marked,'ok');
+    else toast('Обучение: '+(r.error||r.status),'err');
+    loadSurrogates();
+  }catch(e){toast('Суррогат: '+e.message,'err');}
+}
+async function loadSurrogates(){
+  try{
+    const r=await api('GET','/surrogates');
+    document.getElementById('surBody').innerHTML=r.surrogates.map(x=>
+      '<tr><td class="mono">'+esc(x.id)+'</td><td class="mono">'+esc(x.model_ref)+'</td><td><span class="st '+(x.status.startsWith('Валид')?'st-g':'st-a')+'">'+esc(x.status)+'</span></td><td>'+(x.disabled?'<span class="st st-a">ДА</span>':'нет')+'</td></tr>').join('')
+      ||'<tr><td colspan="4" style="color:var(--dim)">суррогатов нет — обучите на решателе RF-01</td></tr>';
+  }catch(e){}
+}
+async function surPredict(){
+  const id=document.getElementById('surId').value.trim();
+  const x=document.getElementById('surX').value.split(',').map(v=>parseFloat(v.trim()));
+  if(!id||x.some(isNaN))return toast('Укажите ID суррогата и входы через запятую','err');
+  try{
+    const r=await api('POST','/surrogate/predict',{id,x});
+    if(r.status==='ok')toast('СУРРОГАТ '+id+': '+r.value+' дБ (RMSE обуч. '+r.rmse_train+') — не равен физическому решателю','ok');
+    else if(r.status==='out_of_domain')toast('Вне области применения: '+r.outside.join('; ')+' — значение НЕ выдаётся как достоверное','err');
+    else toast(r.status+': '+(r.error||''),'err');
+  }catch(e){toast('Предсказание: '+e.message,'err');}
+}
+/* ---- ВТ-01…07 ---- */
+async function vtLoadAll(){vtLoadStages();vtLoadAging();}
+async function vtStageCreate(){
+  try{
+    const r=await api('POST','/vt/stages',{title:document.getElementById('stTitle').value.trim()||'Этап',contract:document.getElementById('stContract').value.trim()||'К-2026'});
+    toast('Этап '+r.id+' открыт (закрытие — только решением комиссии)','ok');vtLoadStages();
+  }catch(e){toast('Этап: '+e.message,'err');}
+}
+async function vtLoadStages(){
+  try{
+    const r=await api('GET','/vt/stages');
+    document.getElementById('vtStageBody').innerHTML=r.stages.map(st=>{
+      const d=st.dimensions;
+      const dims=['изделие','документация','испытания','комплект'].map(k=>
+        '<button class="btn" style="padding:1px 5px;font-size:9px;'+(d[k]?'border-color:var(--green);color:var(--green)':'')+'" onclick="vtMark(\''+st.id+'\',\''+k+'\','+!d[k]+')">'+(d[k]?'✔ ':'')+esc(k)+'</button>').join(' ');
+      const act=st.status==='Закрыт решением комиссии'
+        ?'<span class="st st-g">комиссия: '+esc(st.commission_by||'')+'</span>'
+        :'<button class="btn" onclick="vtCommission(\''+st.id+'\')">Решение комиссии</button>'+(st.overdue?' <span class="st st-a">просрочен</span>':'');
+      return '<tr><td class="mono">'+esc(st.id)+'<br><span style="font-size:9.5px;color:var(--dim)">'+esc(st.title||'')+'</span></td><td>'+dims+'</td><td><span class="st '+(st.status==='Открыт'?'st-a':'st-c')+'">'+esc(st.status)+'</span></td><td>'+act+'</td></tr>';
+    }).join('')||'<tr><td colspan="4" style="color:var(--dim)">этапов нет</td></tr>';
+  }catch(e){}
+}
+async function vtMark(sid,dim,val){
+  const ev=val?(prompt('Подтверждающий документ/результат для «'+dim+'»:')||''):'';
+  if(val&&!ev)return toast('Измерение без подтверждения не отмечается (ВТ-02)','err');
+  try{const r=await api('POST','/vt/stages/'+encodeURIComponent(sid)+'/mark',{dimension:dim,value:val,evidence:ev});if(r.error)toast(r.error,'err');vtLoadStages();}catch(e){toast('Отметка: '+e.message,'err');}
+}
+async function vtCommission(sid){
+  const basis=prompt('Основание решения комиссии (протокол/документ) — обязательно:');
+  if(!basis)return;
+  try{
+    const r=await api('POST','/vt/stages/'+encodeURIComponent(sid)+'/commission',{basis});
+    toast(r.status==='closed'?('Этап '+sid+' закрыт решением комиссии'):'Комиссия отказала: '+(r.error||''),r.status==='closed'?'ok':'err');
+    vtLoadStages();
+  }catch(e){toast('Комиссия: '+e.message+(e.data&&e.data.error?' · '+e.data.error:''),'err');}
+}
+async function vtLoadAging(){
+  try{
+    const a=await api('GET','/vt/aging');
+    const u=await api('GET','/vt/unification');
+    document.getElementById('vtAging').innerHTML='<b>ВТ-07 риски старения ('+a.risks.length+'):</b> '+a.risks.slice(0,8).map(r=>
+      '<span class="st st-a" title="'+esc(r.reactions.join(' · '))+'">'+esc(r.risk)+(r.equipment?': '+esc(Array.isArray(r.equipment)?r.equipment.join(','):r.equipment):'')+'</span>').join(' ')+' <span style="color:var(--dim)">(наведение — варианты реакции)</span>';
+    document.getElementById('vtUni').innerHTML='<b>ВТ-04:</b> дублей номенклатуры: '+Object.keys(u.duplicates||{}).length+
+      ' · заимствование: '+esc(u.reuse_rate_pct??'—')+' % каталога используется в объектах'+
+      ' · EOL-последствий: '+(u.eol_consequences||[]).length;
+  }catch(e){}
+}
+/* ---- полигон, миссии, баллы ---- */
+async function loadPolygon(){
+  try{
+    const p=await api('GET','/game/polygon');
+    document.getElementById('polyBox').innerHTML='<b>Инженерный полигон — этап '+esc(String(p.current_stage))+' из 8:</b> <span style="color:var(--dim);font-size:10px">'+esc(p.rule)+'</span><div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap">'+
+      p.stages.map(s=>'<span class="st '+(s.met?'st-g':'')+'" title="'+esc(s.criterion)+'">'+s.n+'. '+esc(s.name)+(s.met?' ✔':'')+'</span>').join('')+'</div>';
+  }catch(e){}
+}
+async function loadScores(){
+  try{
+    const r=await api('GET','/game/scores');
+    document.getElementById('scoreBody').innerHTML=r.leaderboard.map(x=>
+      '<tr><td>'+esc(x.user_login)+'</td><td><b>'+x.total+'</b></td><td>'+esc(x.competency)+'</td><td>'+x.awards+'</td><td>'+(x.revoked_n||0)+'</td></tr>').join('')
+      ||'<tr><td colspan="5" style="color:var(--dim)">начислений нет — баллы выдаются за проверяемый результат</td></tr>';
+  }catch(e){}
+}
+let curMission=null;
+function loadMissions(){
+  const sel=document.getElementById('missionSel');
+  if(sel.options.length)return;
+  ['собери_узел','найди_ошибку_в_паспорте','проверь_модель','безопасное_изменение','восстанови_состояние','восстанови_ошс','проведи_инвентаризацию','диагностируй_состояние','подготовь_то'].forEach(m=>{
+    const o=document.createElement('option');o.value=m;o.textContent=m.replace(/_/g,' ');sel.appendChild(o);
+  });
+}
+async function missionStart(){
+  curMission=document.getElementById('missionSel').value;
+  const seed=parseInt(document.getElementById('missionSeed').value)||42;
+  try{
+    const t=await api('POST','/game/missions/'+encodeURIComponent(curMission)+'/start',{seed});
+    const data=JSON.parse(JSON.stringify(t));delete data.status;delete data.mission;delete data.seed;delete data.isolation;
+    document.getElementById('missionBox').innerHTML='<b>'+esc(t.mission.replace(/_/g,' '))+'</b> <span style="color:var(--dim)">(seed '+t.seed+' · '+esc(t.isolation)')</span><pre style="font-size:10px;background:var(--panel2);padding:7px;border-radius:6px;max-height:180px;overflow:auto">'+esc(JSON.stringify(data,null,1))+'</pre>';
+  }catch(e){toast('Миссия: '+e.message,'err');}
+}
+async function missionCheck(){
+  if(!curMission)return toast('Сначала запустите миссию','err');
+  const seed=parseInt(document.getElementById('missionSeed').value)||42;
+  let ans=document.getElementById('missionAns').value.trim();
+  if(ans.startsWith('{')||ans.startsWith('['))try{ans=JSON.parse(ans);}catch(e){}
+  try{
+    const r=await api('POST','/game/missions/'+encodeURIComponent(curMission)+'/check',{seed,answer:ans});
+    document.getElementById('missionBox').insertAdjacentHTML('beforeend',
+      '<div style="margin-top:6px"><span class="st '+(r.correct?'st-g':'st-a')+'">'+(r.correct?'ВЕРНО':'НЕВЕРНО')+'</span> <b>Почему:</b> '+esc(r.why)+'</div>');
+    toast(r.correct?'Миссия пройдена — объяснение ниже':'Ответ неверен — смотрите объяснение и подсказки',r.correct?'ok':'err');
+  }catch(e){toast('Проверка: '+e.message,'err');}
+}
+async function missionHint(level){
+  if(!curMission)return toast('Сначала запустите миссию','err');
+  const seed=parseInt(document.getElementById('missionSeed').value)||42;
+  try{
+    const r=await api('POST','/game/missions/'+encodeURIComponent(curMission)+'/hint',{seed,level});
+    document.getElementById('missionBox').insertAdjacentHTML('beforeend','<div style="margin-top:4px;color:var(--dim)">💡 '+esc(r.hint)+'</div>');
+  }catch(e){toast('Подсказка: '+e.message,'err');}
 }
 
 </script>

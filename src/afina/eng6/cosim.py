@@ -133,7 +133,7 @@ def pwr_thm_rel_solvers() -> (List[Solver], List[tuple], List[Dict[str, str]]):
     solvers = [
         Solver("PWR-01", "1.0.0", SolverIO({"w_nom": "Вт", "w_peak": "Вт", "t_ambient_c": "°C"},
                                            {"heat_w": "Вт", "battery_hours": "ч", "autonomy_hours": "ч"}), pwr),
-        Solver("THM-01", "1.0.0", SolverIO({"heat_w": "Вт", "t_ambient_c": "°C", "t_limit_c": "°C"},
+        Solver("THM-01", "1.0.0", SolverIO({"heat_w": "Вт", "t_ambient_c": "°C", "t_limit_c": "°C", "cooling_w": "Вт"},
                                            {"t_cabinet_c": "°C", "operational": "1", "required_cooling_w": "Вт"}), thm),
         Solver("REL-01", "1.0.0", SolverIO({"operational": "1", "mtbf_h": "ч", "mttr_h": "ч"},
                                            {"availability": "1"}), rel),

@@ -107,10 +107,12 @@ class MAT06_CoSimulation(unittest.TestCase):
     def test_chain_runs(self):
         solvers, wiring, mappings = cosim.pwr_thm_rel_solvers()
         res = cosim.run_chain("CS-TEST-1", solvers, wiring, mappings,
-                              {"w_nom": 4200, "w_peak": 5100, "t_ambient_c": 25, "t_limit_c": 35, "mtbf_h": 8000, "mttr_h": 4})
+                              {"w_nom": 4200, "w_peak": 5100, "t_ambient_c": 25, "t_limit_c": 35,
+                               "cooling_w": 4100, "mtbf_h": 8000, "mttr_h": 4})
         self.assertTrue(res["ok"], res)
         self.assertIn("availability", res["data"])
         self.assertGreater(res["data"]["t_cabinet_c"], 25)
+        self.assertGreater(res["data"]["availability"], 0.99)  # охлаждение объявлено портом и учтено
 
     def test_cycles_detected(self):
         s1 = cosim.Solver("A", "1", cosim.SolverIO({"x": "1"}, {"y": "1"}), lambda i: {"y": 1})

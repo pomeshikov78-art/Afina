@@ -637,7 +637,7 @@ class TestG4E2E(unittest.TestCase):
         """G4.3: Co-Simulation через очередь — ID сценария, единицы, версии, ошибка решателя."""
         j = call("POST", "/calc", {"function": "COSIM-01", "scenario_id": "CS-DEMO-1",
                                    "seed": {"w_nom": 2500, "w_peak": 4200, "t_ambient_c": 33,
-                                            "t_limit_c": 40, "mtbf_h": 9000, "mttr_h": 5}},
+                                            "t_limit_c": 40, "cooling_w": 2400, "mtbf_h": 9000, "mttr_h": 5}},
                  token=self.et, expect=202)[1]
         for _ in range(60):
             st = call("GET", f"/calc/{j['job_id']}", token=self.et, expect=200)[1]
@@ -792,6 +792,21 @@ class TestG4E2E(unittest.TestCase):
         ix = call("GET", "/game/indices?object_id=OBJ-G4", token=self.et, expect=200)[1]
         for k in ("полнота_данных", "достоверность", "зрелость_модели", "совместимость", "эксплуатационная_готовность"):
             self.assertIn(k, ix)
+
+    def test_08_analytics_and_demo_train(self):
+        """G4.6: тренды из первичных реестров; demo-обучение суррогата на решателе RF-01."""
+        t = call("GET", "/analytics/trends?days=7", token=self.pt, expect=200)[1]
+        self.assertEqual(t["days"], 7)
+        for k in ("объекты", "расчёты", "замечания", "изменения", "сценарии", "испытания", "иб_отказы"):
+            self.assertIn(k, t["series"])
+        self.assertGreater(t["totals"]["объекты"], 0)     # OBJ-G4 создан в test_01
+        tr = call("POST", "/surrogate/demo_train", {"model_key": "OKUMURA_HATA"}, token=self.et, expect=200)[1]
+        self.assertEqual(tr["status"], "trained")
+        self.assertEqual(tr["n_points"], 225)
+        self.assertLess(tr["rmse"], 6.0)
+        p = call("POST", "/surrogate/predict", {"id": tr["id"], "x": [900, 6, 70, 2]}, token=self.et, expect=200)[1]
+        self.assertEqual(p["status"], "ok")
+        self.assertIn("СУРРОГАТ", p["marked"])
 
 
 if __name__ == "__main__":
