@@ -397,6 +397,116 @@ class TestVTUnit(unittest.TestCase):
         self.assertIn("audit_chain", p["ИБ"])
 
 
+# ============ Часть 1д: юнит-тесты G4.5 (геймификация §4.11) ============
+
+class TestGameUnit(unittest.TestCase):
+    def test_01_award_only_for_verified_result(self):
+        """Баллы — за проверяемый результат; неподтверждённое основание отклоняется."""
+        from afina.game import GameEngine
+        st = mem_store(); g = GameEngine(st)
+        r = g.award("u1", "zam_closed_verified", "ЗАМ-НЕТ")
+        self.assertEqual(r["status"], "rejected")
+        # реальное закрытое замечание с основанием — начисляется
+        st.x("INSERT INTO zam VALUES('ЗАМ-1','дефект','Минорный','Орг','RF-03','Закрыто','устранено и проверено','u2',?)", (time.time(),))
+        r2 = g.award("u1", "zam_closed_verified", "ЗАМ-1")
+        self.assertEqual(r2["status"], "awarded")
+        self.assertEqual(r2["points"], 4)
+        # повторное начисление заблокировано
+        r3 = g.award("u1", "zam_closed_verified", "ЗАМ-1")
+        self.assertEqual(r3["status"], "duplicate")
+
+    def test_02_forbidden_grounds(self):
+        """Запрещённые основания (§4.11.3) отклоняются архитектурно."""
+        from afina.game import GameEngine, FORBIDDEN
+        g = GameEngine(mem_store())
+        r = g.award("u1", "objects_count", "")
+        self.assertEqual(r["status"], "rejected")
+        self.assertEqual(r["forbidden_grounds"], FORBIDDEN)
+        r2 = g.award("u1", "calc_launched_fast", "")
+        self.assertEqual(r2["status"], "rejected")
+
+    def test_03_revoke_with_explanation(self):
+        """Отзыв ошибочных баллов — с объяснением и журналированием."""
+        from afina.game import GameEngine
+        st = mem_store(); g = GameEngine(st)
+        st.x("INSERT INTO zam VALUES('ЗАМ-2','д','Минорный','О','R','Закрыто','основание','u2',?)", (time.time(),))
+        a = g.award("u1", "zam_closed_verified", "ЗАМ-2")
+        self.assertEqual(a["status"], "awarded")
+        self.assertEqual(g.revoke(1, "v1", "")["status"], "error")     # без объяснения нельзя
+        rv = g.revoke(1, "v1", "начислено ошибочно: замечание закрыл тот же пользователь")
+        self.assertEqual(rv["status"], "revoked")
+        sc = g.scores()["leaderboard"]
+        self.assertEqual(sc[0]["total"], 0)
+        self.assertEqual(sc[0]["revoked_n"], 1)
+        audit = st.q("SELECT action FROM audit WHERE action LIKE 'отзыв%'")
+        self.assertTrue(audit)                                        # корректировка зажурналирована
+
+    def test_04_competency_levels(self):
+        """Уровни компетенции §4.11.7; порог — сумма подтверждённых баллов."""
+        from afina.game import GameEngine, COMPETENCY
+        self.assertEqual(GameEngine.competency_of(0), f"0 {COMPETENCY[0]}")
+        self.assertEqual(GameEngine.competency_of(60), f"2 {COMPETENCY[2]}")
+        self.assertEqual(GameEngine.competency_of(10 ** 6), f"5 {COMPETENCY[5]}")
+
+    def test_05_polygon_criteria_not_points(self):
+        """Полигон: 8 этапов, переход по инженерным критериям; очки не влияют."""
+        from afina.game import GameEngine, POLYGON_STAGES
+        st = mem_store(); g = GameEngine(st)
+        p = g.polygon("P-1")
+        self.assertEqual(len(p["stages"]), len(POLYGON_STAGES))
+        self.assertEqual(p["current_stage"], 1)          # пусто — этап 1 не пройден
+        add_obj(st, "O-1", x=1, y=2)
+        st.x("UPDATE objects SET dat_status='Введено', source='инвентаризация' WHERE id='O-1'")
+        p2 = g.polygon("P-1")
+        self.assertEqual(p2["current_stage"], 3)         # критерии 1–2 выполнены
+        self.assertIn("ИНЖЕНЕРНЫМИ", p2["rule"])
+
+    def test_06_readiness_indices_undefined(self):
+        """§4.11.8: не рассчитанный показатель — «не определён», а не 0/100 %."""
+        from afina.game import GameEngine
+        st = mem_store(); g = GameEngine(st)
+        st.x("INSERT INTO objects(id,project,class,name,x,y,z,attrs,ts_code,dat_status,source,recorded_at,created_by) VALUES('O-2','P-1','COM','n',1,2,NULL,'{}','TS-0','Не заполнено',NULL,?,'т')", (time.time(),))
+        r = g.readiness_indices("O-2")
+        self.assertIsNone(r["достоверность"])            # нет источника
+        self.assertIsNone(r["эксплуатационная_готовность"])  # нет телеметрии
+        self.assertIsNotNone(r["полнота_данных"])
+
+
+class TestMissionsUnit(unittest.TestCase):
+    def test_01_all_missions_deterministic_and_checked(self):
+        from afina.game import Missions
+        m = Missions()
+        for mid in Missions.IDS:
+            t1 = m.start(mid, 7)
+            t2 = m.start(mid, 7)
+            self.assertEqual(t1, t2, mid)                    # детерминированность по seed
+            self.assertNotIn("answer", t1)                   # ответ клиенту не выдаётся
+            self.assertNotIn("why", t1)
+            internal, _ = m._fn(mid)(7)
+            good = m.check(mid, 7, internal["answer"])
+            self.assertTrue(good["correct"], mid)
+            self.assertTrue(good["why"])                     # объяснение «почему верно»
+            bad = m.check(mid, 7, "заведомо-неверный-ответ-42")
+            if not isinstance(internal["answer"], (list, dict)):
+                self.assertFalse(bad["correct"], mid)
+
+    def test_02_hints_three_levels_no_answer_leak(self):
+        from afina.game import Missions
+        m = Missions()
+        for mid in Missions.IDS:
+            internal, _ = m._fn(mid)(3)
+            ans = str(internal["answer"])
+            hs = [m.hint(mid, 3, lv)["hint"] for lv in (1, 2, 3)]
+            self.assertEqual(len(set(hs)), 3, mid)           # три разных уровня
+            for h in hs:
+                if len(ans) > 3:                             # короткие ответы («A», «4») не проверяем на утечку
+                    self.assertNotIn(ans, h, f"{mid}: подсказка выдаёт ответ")
+
+    def test_03_unknown_mission(self):
+        from afina.game import Missions
+        self.assertEqual(Missions().start("нет_такой", 1)["status"], "error")
+
+
 # ============ Часть 2: сквозные HTTP-тесты G4 ============
 PORT = 8496
 BASE = f"http://127.0.0.1:{PORT}/api/v1"
@@ -641,6 +751,47 @@ class TestG4E2E(unittest.TestCase):
                   "производство", "надёжность", "стоимость_сроки", "ИБ"):
             self.assertIn(k, pn)
         self.assertGreaterEqual(pn["производство"]["equipment"], 49)   # каталог п.14 загружен
+
+    def test_07_game_and_missions_e2e(self):
+        """G4.5: баллы за проверяемый результат, дубли, отзыв, миссии, полигон, индексы."""
+        rules = call("GET", "/game/rules", token=self.et, expect=200)[1]
+        self.assertIn("zam_closed_verified", rules["points"])
+        self.assertEqual(len(rules["forbidden_grounds"]), 6)
+        # запрещённое основание
+        rj = call("POST", "/game/award", {"event": "objects_count"}, token=self.et, expect=200)[1]
+        self.assertEqual(rj["status"], "rejected")
+        # проверяемый результат: закрываем замечание с основанием → баллы
+        call("POST", "/zam", {"id": "ЗАМ-G4", "title": "дефект топологии", "crit": "Минорный"}, token=self.et, expect=200)
+        call("POST", "/zam/ЗАМ-G4/advance", {"to": "Закрыто", "basis": "устранено, повторная проверка выполнена"},
+             token=self.et, expect=200)
+        aw = call("POST", "/game/award", {"event": "zam_closed_verified", "ref": "ЗАМ-G4"}, token=self.et, expect=200)[1]
+        self.assertEqual(aw["status"], "awarded")
+        aw2 = call("POST", "/game/award", {"event": "zam_closed_verified", "ref": "ЗАМ-G4"}, token=self.et, expect=200)[1]
+        self.assertEqual(aw2["status"], "duplicate")
+        # отзыв: только роль verify и с объяснением
+        call("POST", "/game/revoke", {"award_id": 1, "reason": "ошибка"}, token=self.et, expect=403)
+        rv = call("POST", "/game/revoke", {"award_id": 1, "reason": "замечание закрыто без повторной проверки"},
+                  token=self.vt, expect=200)[1]
+        self.assertEqual(rv["status"], "revoked")
+        sc = call("GET", "/game/scores", token=self.et, expect=200)[1]
+        self.assertEqual(sum(x["total"] for x in sc["leaderboard"]), 0)
+        # миссии: старт не выдаёт ответ, проверка объясняет «почему»
+        ms = call("GET", "/game/missions", token=self.et, expect=200)[1]
+        self.assertEqual(len(ms["missions"]), 9)
+        t = call("POST", "/game/missions/собери_узел/start", {"seed": 7}, token=self.et, expect=200)[1]
+        self.assertNotIn("answer", t)
+        bad = call("POST", "/game/missions/собери_узел/check", {"seed": 7, "answer": "БП-999"}, token=self.et, expect=200)[1]
+        self.assertFalse(bad["correct"])
+        self.assertTrue(bad["why"])
+        h1 = call("POST", "/game/missions/собери_узел/hint", {"seed": 7, "level": 1}, token=self.et, expect=200)[1]
+        h2 = call("POST", "/game/missions/собери_узел/hint", {"seed": 7, "level": 2}, token=self.et, expect=200)[1]
+        self.assertNotEqual(h1["hint"], h2["hint"])
+        # полигон и индексы готовности ЦД
+        pg = call("GET", "/game/polygon", token=self.et, expect=200)[1]
+        self.assertEqual(len(pg["stages"]), 8)
+        ix = call("GET", "/game/indices?object_id=OBJ-G4", token=self.et, expect=200)[1]
+        for k in ("полнота_данных", "достоверность", "зрелость_модели", "совместимость", "эксплуатационная_готовность"):
+            self.assertIn(k, ix)
 
 
 if __name__ == "__main__":

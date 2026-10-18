@@ -66,6 +66,9 @@ CREATE TABLE IF NOT EXISTS vt_tests(id TEXT PRIMARY KEY, object_id TEXT, bench_i
   deviations TEXT, conclusion TEXT, approval TEXT DEFAULT 'Не согласован', created REAL, created_by TEXT);
 CREATE TABLE IF NOT EXISTS vt_conditions(id TEXT PRIMARY KEY, object_id TEXT, factor TEXT,
   project_value REAL, actual_value REAL, unit TEXT, source TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS game_awards(id INTEGER PRIMARY KEY AUTOINCREMENT, user_login TEXT,
+  event TEXT, points INT, dedup_key TEXT UNIQUE, ref TEXT, basis TEXT, created REAL,
+  revoked INTEGER DEFAULT 0, revoke_reason TEXT, revoked_by TEXT);
 """
 
 # RBAC-матрица (Приложение Н, G0.4)

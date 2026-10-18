@@ -223,6 +223,17 @@ class AfinaApp:
         add("GET", "/vt/conditions", self.r_vt_conditions_check)
         add("GET", "/vt/aging", self.r_vt_aging)
         add("GET", "/vt/panel", self.r_vt_panel)
+        # ---- G4.5: геймификация и обучение (§4.11) ----
+        add("GET", "/game/rules", self.r_game_rules)
+        add("POST", "/game/award", self.r_game_award)
+        add("GET", "/game/scores", self.r_game_scores)
+        add("POST", "/game/revoke", self.r_game_revoke, op="verify")
+        add("GET", "/game/polygon", self.r_game_polygon)
+        add("GET", "/game/indices", self.r_game_indices)
+        add("GET", "/game/missions", self.r_game_missions)
+        add("POST", "/game/missions/([\\w-]+)/start", self.r_mission_start)
+        add("POST", "/game/missions/([\\w-]+)/check", self.r_mission_check)
+        add("POST", "/game/missions/([\\w-]+)/hint", self.r_mission_hint)
         return R
 
     # ---------- обработчики ----------
@@ -875,6 +886,65 @@ class AfinaApp:
 
     def r_vt_panel(self, s, body):
         return 200, self._vt(s).panel()
+
+    # ================= G4.5: геймификация и обучение (§4.11) =================
+    def _game(self, s):
+        from afina.game import GameEngine
+        return GameEngine(s.app.store)
+
+    def r_game_rules(self, s, body):
+        from afina.game import POINTS, FORBIDDEN
+        return 200, {"points": POINTS, "forbidden_grounds": FORBIDDEN,
+                     "note": "правила — данные с версией; визуальные награды отключаются без потери инженерной функциональности (§4.11.2)"}
+
+    def r_game_award(self, s, body):
+        res = self._game(s).award(s.user["login"], body.get("event", ""), body.get("ref", ""), body.get("body"))
+        if res["status"] == "awarded":
+            s.app.store.audit(s.user["login"], s.user["role"],
+                              f"начисление {res['points']} баллов: {res['event']}", res.get("dedup_key", ""), "data", res["basis"])
+        return 200, res
+
+    def r_game_scores(self, s, body):
+        return 200, self._game(s).scores()
+
+    def r_game_revoke(self, s, body):
+        res = self._game(s).revoke(int(body.get("award_id", 0)), s.user["login"], body.get("reason", ""))
+        return 200 if res["status"] == "revoked" else 400, res
+
+    def r_game_polygon(self, s, body):
+        project = s.query.get("project", ["P-1"])[0]
+        return 200, self._game(s).polygon(project)
+
+    def r_game_indices(self, s, body):
+        oid = s.query.get("object_id", [""])[0]
+        if not oid:
+            return 400, {"error": "укажите object_id"}
+        return 200, self._game(s).readiness_indices(oid)
+
+    def r_game_missions(self, s, body):
+        from afina.game import Missions
+        return 200, {"missions": Missions.IDS,
+                     "note": "изолированные синтетические данные, трёхуровневые подсказки, объяснение «почему верно» (§4.11.6)"}
+
+    def r_mission_start(self, s, body, mid=None):
+        from afina.game import Missions
+        mid = urllib.parse.unquote(mid)
+        res = Missions().start(mid, int(body.get("seed", 42)))
+        return 200 if res["status"] == "ok" else 404, res
+
+    def r_mission_check(self, s, body, mid=None):
+        from afina.game import Missions
+        mid = urllib.parse.unquote(mid)
+        res = Missions().check(mid, int(body.get("seed", 42)), body.get("answer"))
+        if res.get("correct"):
+            s.app.store.audit(s.user["login"], s.user["role"], f"учебная миссия «{mid}» пройдена (seed {body.get('seed', 42)})",
+                              mid, "data", "учебный режим: на производственные реестры не влияет")
+        return 200, res
+
+    def r_mission_hint(self, s, body, mid=None):
+        from afina.game import Missions
+        mid = urllib.parse.unquote(mid)
+        return 200, Missions().hint(mid, int(body.get("seed", 42)), int(body.get("level", 1)))
 
 
 class Handler(BaseHTTPRequestHandler):
