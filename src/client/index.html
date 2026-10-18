@@ -84,6 +84,7 @@
       <button data-v="gl">3D · WebGL</button>
       <button data-v="catalog">Каталог КСИМ-ДД</button>
       <button data-v="registry">Реестры</button>
+      <button data-v="lc">Жизненный цикл · G3</button>
       <button data-v="ntf">Уведомления</button>
       <button data-v="audit">Аудит</button>
       <button data-v="ai">ИИ-помощник</button>
@@ -168,6 +169,60 @@
             <select id="zamCrit"><option>Критический</option><option>Значительный</option><option selected>Минорный</option><option>Рекомендация</option></select>
             <button class="btn pri" onclick="createZam()">＋ Создать</button>
           </div>
+        </div>
+      </div>
+    </div>
+    <!-- ЖИЗНЕННЫЙ ЦИКЛ G3 -->
+    <div class="view" id="view-lc">
+      <div class="content">
+        <div class="panelbox">
+          <div class="ph2">Цифровой двойник объекта <small>DGT-001…005 · уровень DT — по проверяемым критериям, телеметрия базовую линию НЕ изменяет</small></div>
+          <div class="row" style="padding:9px 13px">
+            <input id="twOid" placeholder="ID объекта (напр. BS-1)" style="width:180px">
+            <button class="btn pri" onclick="showTwin()">Показать двойника</button>
+            <button class="btn" onclick="twinDivergence()">Протокол отклонений</button>
+            <button class="btn" onclick="twinCalib()">Калибровка (МНК)</button>
+            <button class="btn" onclick="twinPredict()">Прогноз (оценка)</button>
+          </div>
+          <div style="padding:0 13px 10px" id="twOut"><span style="color:var(--dim)">данные двойника не загружены</span></div>
+          <div class="row" style="padding:0 13px 10px">
+            <textarea id="twJson" style="flex:1;height:52px;font-family:monospace;font-size:10px" spellcheck="false">{"project":{"power_w":50.0}, "points":[[1,2.9],[2,5.1],[3,7.0],[4,8.9]], "history":[[1,10],[2,12.1],[3,13.9],[4,16.2]], "horizon":6}</textarea>
+          </div>
+        </div>
+        <div class="panelbox">
+          <div class="ph2">Изменения конфигурации <small>CFG-002/003 · анализ влияния ДО утверждения · Maker–Checker (SEC-005) · линия фиксируется до изменения</small>
+            <button class="btn" onclick="loadChanges()">⟳</button></div>
+          <div class="row" style="padding:9px 13px">
+            <input id="crTitle" placeholder="суть изменения…" style="flex:2">
+            <input id="crReason" placeholder="причина…" style="flex:1">
+            <input id="crTarget" placeholder="цель (ID объекта)" style="width:150px">
+            <button class="btn pri" onclick="createCR()">＋ Предложить изменение</button>
+          </div>
+          <table><thead><tr><th>ID</th><th>Суть</th><th>Статус</th><th>Затронуто</th><th>Версия КФГ</th><th>Действие</th></tr></thead><tbody id="crBody"></tbody></table>
+        </div>
+        <div class="panelbox">
+          <div class="ph2">Инженерные правила <small>CFG-004 · правила — данные (id/версия/класс/обоснование/автор), не код · пропуск поля ≠ соответствие</small>
+            <button class="btn pri" onclick="checkRules()">▶ Проверить контекст</button></div>
+          <div class="row" style="padding:9px 13px">
+            <textarea id="ruleCtx" style="flex:1;height:40px;font-family:monospace;font-size:10px" spellcheck="false">{"szz_margin_m":12,"szz_required_m":10,"f1_block_pct":20,"poe_drop_pct":2,"redundancy_ok":true}</textarea>
+          </div>
+          <div id="ruleOut" style="padding:0 13px 10px"></div>
+          <table><thead><tr><th>ID</th><th>Правило</th><th>Класс</th><th>Версия</th><th>Обоснование</th><th>Автор</th></tr></thead><tbody id="ruleBody"></tbody></table>
+        </div>
+        <div class="panelbox">
+          <div class="ph2">Качество данных <small>DAT-002 валидация · DAT-004 конфликты: все значения хранятся, решает уполномоченный с основанием · дубликаты → арбитраж</small></div>
+          <div class="row" style="padding:9px 13px">
+            <textarea id="valJson" style="flex:1;height:44px;font-family:monospace;font-size:10px" spellcheck="false">{"id":"X1","class":"COM","name":"Р-1","attrs":{"power_w":5000,"масса_кг":10,"транспортная_масса_кг":5}}</textarea>
+            <button class="btn" onclick="validateObjUI()">✓ Валидировать</button>
+          </div>
+          <div id="valOut" style="padding:0 13px 6px"></div>
+          <div class="row" style="padding:9px 13px">
+            <input id="cfOid" placeholder="объект" style="width:120px">
+            <input id="cfField" placeholder="поле" style="width:120px">
+            <input id="cfVals" value='[{"value":50,"source_id":"паспорт"},{"value":44,"source_id":"измерение"}]' style="flex:1;font-family:monospace;font-size:10px">
+            <button class="btn pri" onclick="createConflict()">⚡ Конфликт</button>
+          </div>
+          <table><thead><tr><th>ID</th><th>Объект.поле</th><th>Значения (происхождение)</th><th>Статус</th><th>Арбитраж</th></tr></thead><tbody id="cfBody"></tbody></table>
         </div>
       </div>
     </div>
@@ -374,6 +429,7 @@ function tab(name,btn){
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='view-'+name));
   if(name==='catalog')loadCatalog();
   if(name==='registry'){loadObjects();loadZam();}
+  if(name==='lc'){loadChanges();loadRules();loadConflicts();}
   if(name==='ntf')loadNtf();
   if(name==='audit')loadAudit();
   if(name==='scene')setTimeout(resizeCv,30);
@@ -597,6 +653,139 @@ async function askAI(){
     addAI('msg a',h);
   }catch(e){document.getElementById('aiChat').lastChild.remove();addAI('msg a','<b style="color:var(--red)">Ошибка ИИ-запроса:</b> '+e.message);}
 }
+
+/* ---------- ЖИЗНЕННЫЙ ЦИКЛ G3 ---------- */
+function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function twJsonParse(){try{return JSON.parse(document.getElementById('twJson').value);}catch(e){toast('JSON панели двойника некорректен: '+e.message,'err');return null;}}
+async function showTwin(){
+  const oid=document.getElementById('twOid').value.trim();if(!oid)return toast('Укажите ID объекта','err');
+  try{
+    const r=await api('GET','/twins/'+encodeURIComponent(oid));
+    const dt=r.dt||{};let h='';
+    h+='<div class="row" style="gap:10px;align-items:center"><b style="font-size:15px;color:var(--cyan)">'+esc(dt.level||'—')+'</b>';
+    h+='<span style="color:var(--dim);font-size:10px">'+esc(dt.rule||'')+'</span></div>';
+    if(dt.criteria)h+='<div style="font-size:10px;line-height:1.5;margin:4px 0">'+Object.keys(dt.criteria).sort().map(k=>{
+      const c=dt.criteria[k];return '<span class="st '+(c.met?'st-g':'st-n')+'">'+k+'</span> '+esc(c.text);}).join('<br>')+'</div>';
+    h+='<table style="margin-top:4px"><thead><tr><th>Слой</th><th>Версия</th><th>Статус</th></tr></thead><tbody>'+
+       (r.layers||[]).map(l=>'<tr><td>'+esc(l.layer)+'</td><td class="mono">'+esc(l.version||'—')+'</td><td><span class="st '+(l.filled?'st-g':'st-n')+'">'+esc(l.status)+'</span></td></tr>').join('')+'</tbody></table>';
+    const obs=(r.observed||{}).observed||{};const ks=Object.keys(obs);
+    h+='<div style="margin-top:6px;font-size:10.5px"><b>Наблюдаемое состояние</b> <span style="color:var(--dim)">(DGT-002: базовая конфигурация не изменяется)</span>: '+
+       (ks.length?ks.map(k=>'<span class="chip">'+esc(k)+': <b>'+obs[k].value+'</b></span>').join(' '):'<span style="color:var(--dim)">нет наблюдений — состояние «не измерено», НЕ ноль (EQP-001)</span>')+'</div>';
+    document.getElementById('twOut').innerHTML=h;
+  }catch(e){document.getElementById('twOut').innerHTML='<span style="color:var(--red)">'+esc(e.message)+'</span>';}
+}
+async function twinDivergence(){
+  const oid=document.getElementById('twOid').value.trim();const j=twJsonParse();if(!oid||!j)return;
+  try{
+    const r=await api('POST','/twins/'+encodeURIComponent(oid)+'/divergence',{project:j.project||{}});
+    let h='<b>Протокол отклонений проект↔факт (DGT-003)</b> — расхождений: <b style="color:'+(r.divergences.length?'var(--red)':'var(--green)')+'">'+r.divergences.length+'</b><br><span style="color:var(--dim);font-size:10px">'+esc(r.rule)+'</span>';
+    h+='<table style="margin-top:4px"><thead><tr><th>Параметр</th><th>Проект</th><th>Факт</th><th>Δ</th><th>Статус</th></tr></thead><tbody>'+
+       r.rows.map(x=>'<tr><td class="mono">'+esc(x.metric)+'</td><td>'+esc(x.project)+'</td><td>'+esc(x.observed??"—")+'</td><td>'+esc(x.delta??"—")+'</td><td><span class="st '+(x.status==='расхождение'?'st-a':x.status==='совпадает'?'st-g':'st-n')+'">'+esc(x.status)+'</span></td></tr>').join('')+'</tbody></table>';
+    document.getElementById('twOut').innerHTML=h;toast('Протокол отклонений сформирован и записан в аудит','ok');
+  }catch(e){toast('Отклонения: '+e.message,'err');}
+}
+async function twinCalib(){
+  const j=twJsonParse();if(!j)return;
+  try{
+    const r=await api('POST','/twins/calibrate',{points:j.points||[],passport:j.passport||null});
+    let h='<b>Калибровка двойника (DGT-005, МНК)</b><br>';
+    if(r.status==='identified')h+='y = <b class="mono">'+r.a+'·x + '+r.b+'</b> · RMSE '+r.rmse+' · точек '+r.train_points+
+      '<br><span style="color:var(--dim);font-size:10px">'+esc(r.storage)+'; '+esc(r.validation_required)+'</span>'+
+      (r.passport?'<br><span class="chip">Паспорт НЕ изменён: '+esc(JSON.stringify(r.passport))+'</span>':'');
+    else h+='<span style="color:var(--amber)">'+esc(r.status)+': '+esc(r.note)+'</span> <span style="color:var(--dim);font-size:10px">(честный отказ вместо выдуманной оценки)</span>';
+    document.getElementById('twOut').innerHTML=h;
+  }catch(e){toast('Калибровка: '+e.message,'err');}
+}
+async function twinPredict(){
+  const j=twJsonParse();if(!j)return;
+  try{
+    const r=await api('POST','/twins/predict',{history:j.history||[],horizon:j.horizon||12});
+    let h='<b>Прогноз</b> <span class="st st-a">'+esc(r.type||r.status)+'</span><br>';
+    if(r.status==='forecast')h+='<span style="font-size:10px;color:var(--dim)">модель: '+esc(r.model)+' · горизонт '+r.horizon+' · неопределённость: '+esc(r.uncertainty)+' · независимая проверка обязательна</span><br>'+
+      '<span class="mono" style="font-size:10px">'+r.points.map(p=>'('+p.x+'→'+p.y+')').join(' ')+'</span>';
+    else h+='<span style="color:var(--amber)">'+esc(r.note||'недостаточно данных — прогноз не выдаётся')+'</span>';
+    document.getElementById('twOut').innerHTML=h;
+  }catch(e){toast('Прогноз: '+e.message,'err');}
+}
+const CRCH=['Предложено','Внесено','Проверено','Утверждено'];
+async function loadChanges(){
+  try{const r=await api('GET','/changes');
+    document.getElementById('crBody').innerHTML=r.changes.map(c=>{
+      const i=CRCH.indexOf(c.status);const nxt=i<3?CRCH[i+1]:null;
+      const aff=(c.affected&&c.affected.counts)?Object.entries(c.affected.counts).map(([k,v])=>k+':'+v).join(', '):'—';
+      return '<tr><td class="mono">'+esc(c.id)+'</td><td>'+esc(c.title)+'</td><td><span class="st '+(c.status==='Утверждено'?'st-g':'st-a')+'">'+esc(c.status)+'</span></td><td style="font-size:10px">'+esc(aff)+'</td><td class="mono" style="font-size:10px">'+esc(c.version_new||'—')+'</td><td>'+(nxt?'<button class="btn" onclick="advanceCR(\''+c.id+'\')">→ '+nxt+'</button>':'—')+'</td></tr>';
+    }).join('')||'<tr><td colspan="6" style="color:var(--dim)">изменений нет</td></tr>';
+  }catch(e){}
+}
+async function createCR(){
+  const t=document.getElementById('crTitle').value.trim();
+  if(!t)return toast('Укажите суть изменения','err');
+  try{
+    const r=await api('POST','/changes',{title:t,reason:document.getElementById('crReason').value,target:document.getElementById('crTarget').value.trim()||'-'});
+    const n=(r.impact&&r.impact.affected)?r.impact.affected.length:0;
+    toast('Изменение '+r.id+' предложено; анализ влияния (CFG-002): затронуто вершин '+n,'ok');
+    loadChanges();
+  }catch(e){toast('CR: '+e.message,'err');}
+}
+async function advanceCR(cid){
+  try{const r=await api('POST','/changes/'+encodeURIComponent(cid)+'/advance',{});
+    toast(cid+': '+r.from+' → '+r.to+(r.version_new?' · линия '+r.version_new:''),'ok');loadChanges();
+  }catch(e){toast('Отказ сервера: '+e.message+(e.data&&e.data.error?' ('+e.data.error+')':''),'err');}
+}
+async function loadRules(){
+  try{const r=await api('GET','/rules');
+    document.getElementById('ruleBody').innerHTML=r.rules.map(x=>'<tr><td class="mono">'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td><span class="st '+(x.class==='блокирующее'?'st-a':'st-n')+'">'+esc(x.class)+'</span></td><td>'+x.version+'</td><td style="font-size:10px">'+esc(x.basis)+'</td><td style="font-size:10px">'+esc(x.author)+'</td></tr>').join('');
+  }catch(e){}
+}
+async function checkRules(){
+  let ctx;try{ctx=JSON.parse(document.getElementById('ruleCtx').value);}catch(e){return toast('Контекст не JSON','err');}
+  try{
+    const r=await api('POST','/rules/check',{ctx});
+    let h='<b>Вердикт: <span class="st '+(r.overall==='PASS'?'st-g':r.overall==='WARN'?'st-a':'st-a')+'">'+r.overall+'</span></b> ';
+    h+='· пройдено '+r.passed.length+' · нарушений '+r.violations.length+' · предупреждений '+r.warnings.length;
+    const bad=[...r.violations,...r.warnings];
+    if(bad.length)h+='<div style="font-size:10px;margin-top:3px">'+bad.map(v=>'<span style="color:var(--red)">'+esc(v.rule)+' («'+esc(v.name)+'» v'+v.version+'): '+esc(v.detail)+'</span>').join('<br>')+'</div>';
+    document.getElementById('ruleOut').innerHTML=h;
+  }catch(e){toast('Правила: '+e.message,'err');}
+}
+async function validateObjUI(){
+  let o;try{o=JSON.parse(document.getElementById('valJson').value);}catch(e){return toast('Объект не JSON','err');}
+  try{
+    const r=await api('POST','/validate',o);
+    let h='<b>Валидация:</b> <span class="st '+(r.publish_blocked?'st-a':'st-g')+'">'+(r.publish_blocked?'публикация ЗАБЛОКИРОВАНА':'можно публиковать')+'</span> · DAT: '+esc(r.dat_status_suggested);
+    const mk=(a,c)=>a.map(x=>'<div style="font-size:10px;color:'+c+'"><b>'+esc(x.field)+'</b>: '+esc(x.problem)+'</div>').join('');
+    h+=mk(r.errors,'var(--red)')+mk(r.warnings,'var(--amber)')+mk(r.info,'var(--dim)');
+    document.getElementById('valOut').innerHTML=h;
+  }catch(e){toast('Валидация: '+e.message,'err');}
+}
+async function loadConflicts(){
+  try{const r=await api('GET','/conflicts');
+    document.getElementById('cfBody').innerHTML=r.conflicts.map(c=>{
+      const vals=c.values.map(v=>esc(v.source_id)+'='+esc(v.value)).join(' | ');
+      const act=c.status==='КОНФЛИКТ'
+        ?'<span class="row"><input id="w_'+c.id+'" placeholder="источник-победитель" style="width:110px"><input id="b_'+c.id+'" placeholder="основание" style="width:130px"><button class="btn" onclick="resolveConflict(\''+c.id+'\')">Решить</button></span>'
+        :'<span style="font-size:10px;color:var(--dim)">'+esc(c.resolution||'')+' · '+esc(c.resolved_by||'')+'<br>'+esc(c.basis||'')+'</span>';
+      return '<tr><td class="mono">'+esc(c.id)+'</td><td class="mono">'+esc(c.object_id)+'.'+esc(c.field)+'</td><td class="mono" style="font-size:10px">'+vals+'</td><td><span class="st '+(c.status==='РЕШЕНО'?'st-g':'st-a')+'">'+esc(c.status)+'</span></td><td>'+act+'</td></tr>';
+    }).join('')||'<tr><td colspan="5" style="color:var(--dim)">конфликтов нет</td></tr>';
+  }catch(e){}
+}
+async function createConflict(){
+  let vals;try{vals=JSON.parse(document.getElementById('cfVals').value);}catch(e){return toast('Значения не JSON','err');}
+  try{
+    const r=await api('POST','/conflicts',{object_id:document.getElementById('cfOid').value.trim()||'-',field:document.getElementById('cfField').value.trim()||'-',values:vals});
+    toast('Конфликт '+r.id+' зарегистрирован: сохранено значений '+r.values_preserved+' (автоперезапись запрещена)','ok');loadConflicts();
+  }catch(e){toast('Конфликт: '+e.message,'err');}
+}
+async function resolveConflict(cid){
+  const w=document.getElementById('w_'+cid).value.trim(),b=document.getElementById('b_'+cid).value.trim();
+  if(!w||!b)return toast('Нужны источник-победитель И основание решения','err');
+  try{
+    const r=await api('POST','/conflicts/'+encodeURIComponent(cid)+'/resolve',{winner:w,basis:b});
+    if(r.error)toast('Арбитраж отклонён: '+r.error,'err');else toast(cid+' решён в пользу '+r.winner+'; проигравшие значения сохранены','ok');
+    loadConflicts();
+  }catch(e){toast('Арбитраж: '+e.message,'err');}
+}
+
 </script>
 </body>
 </html>
