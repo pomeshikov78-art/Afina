@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS changes(id TEXT PRIMARY KEY, title TEXT, reason TEXT,
 CREATE TABLE IF NOT EXISTS scenarios(id TEXT PRIMARY KEY, object_id TEXT, kind TEXT, params TEXT,
   base_state TEXT, result TEXT, marked TEXT DEFAULT 'оценка (не факт)', validated INTEGER DEFAULT 0,
   validation_basis TEXT, created REAL, created_by TEXT);
+CREATE TABLE IF NOT EXISTS surrogates(id TEXT PRIMARY KEY, model_ref TEXT, kind TEXT, payload TEXT,
+  status TEXT DEFAULT 'Разрабатывается', disabled INTEGER DEFAULT 0, compare_result TEXT,
+  validated_by TEXT, validation_basis TEXT, created REAL, created_by TEXT);
 """
 
 # RBAC-матрица (Приложение Н, G0.4)

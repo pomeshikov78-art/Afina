@@ -331,7 +331,9 @@ END-ISO-10303-21;"""
         self.assertAlmostEqual(st["storeys"][1]["elevation"], 7.0)
         self.assertEqual(st["walls"], 1)
         self.assertEqual(st["spaces"][0]["name"], "Помещение 101")
-        self.assertIn("G4", res["geometry"])  # честная маркировка заглушки
+        # G4: геометрия — не заглушка-строка, а честный отчёт парсера
+        self.assertEqual(res["geometry"]["solids_built"], 0)   # в этом файле геометрии нет
+        self.assertIn("не поддержаны", res["geometry"]["note"])
 
 
 # ============ Часть 2: сквозные HTTP-тесты G3-эндпоинтов ============

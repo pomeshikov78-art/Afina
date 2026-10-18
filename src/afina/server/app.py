@@ -38,6 +38,7 @@ class AfinaApp:
         self.queue.register("PWR-01", self._pwr01)
         self.queue.register("OPT-01", self._opt01)
         self.queue.register("LCC-01", self._lcc01)
+        self.queue.register("COSIM-01", self._cosim01)
 
     # ---------- обработчики расчётов (реальное ядро ENG6+) ----------
     def _rf03(self, payload, progress_cb=None):
@@ -112,6 +113,29 @@ class AfinaApp:
         self._save_calc(p, payload, res)
         return res
 
+    def _cosim01(self, payload, progress_cb=None):
+        """ENG-005: многофизическое сопряжение мощность→тепло→допустимость→доступность."""
+        from afina.eng6.cosim import pwr_thm_rel_solvers, run_chain, check_units
+        solvers, wiring, mappings = pwr_thm_rel_solvers()
+        p = Passport.new("COSIM-01", "PWR-01→THM-01→REL-01", "1.0.0", "Engineering", "L1", payload)
+        by_id = {s.id: s for s in solvers}
+        problems = []
+        for (a, b), mp in zip(wiring, mappings):
+            problems += check_units(by_id[a], by_id[b], mp)
+        progress_cb and progress_cb(0.3)
+        sid = payload.get("scenario_id") or f"CS-{int(time.time() * 1000) % 10 ** 8}"
+        res = run_chain(sid, solvers, wiring, mappings, payload.get("seed", {}))
+        res["unit_checks"] = problems or "единицы согласованы на всех связках (ENG-004)"
+        res["requirement"] = "единый ID сценария, версии решателей, контроль единиц и циклов (§4.5.6)"
+        p.finish(status="done" if res["ok"] else "error",
+                 warnings=problems or None)
+        if res["ok"]:
+            res["passport"] = p.to_dict()
+            self._save_calc(p, payload, res)
+        else:
+            res["passport"] = p.to_dict()
+        return res
+
     def _save_calc(self, p: Passport, payload, res):
         self.store.x("""INSERT OR REPLACE INTO calcs(run_id,function,model,mode,level,inputs_hash,payload,status,result_ref,passport,created,finished,created_by)
                         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -174,6 +198,12 @@ class AfinaApp:
         add("POST", "/scenarios/([\\w.-]+)/validate", self.r_scenario_validate, op="verify")
         add("POST", "/ai/explain", self.r_ai_explain)
         add("POST", "/ai/suggest", self.r_ai_suggest)
+        add("POST", "/surrogate/train", self.r_surrogate_train, op="run_calc")
+        add("GET", "/surrogates", self.r_surrogates_list)
+        add("POST", "/surrogate/predict", self.r_surrogate_predict)
+        add("POST", "/surrogates/([\\w.-]+)/compare", self.r_surrogate_compare, op="run_calc")
+        add("POST", "/surrogates/([\\w.-]+)/validate", self.r_surrogate_validate, op="verify")
+        add("POST", "/surrogates/([\\w.-]+)/disable", self.r_surrogate_disable, op="dict_edit")
         return R
 
     # ---------- обработчики ----------
@@ -613,6 +643,88 @@ class AfinaApp:
         out = suggest_scenarios(rows[0] if rows else None, obs, bool(calcs and calcs[0]["c"]))
         s.app.store.audit(s.user["login"], s.user["role"], "ИИ-предложение сценариев", oid or "-", "data", out.get("status", ""))
         return 200, out
+
+    # ================= G4.3: суррогатные модели (MOD-006) =================
+    def _load_surrogate(self, sid):
+        from afina.eng6.surrogate import PolynomialSurrogate
+        rows = self.store.q("SELECT * FROM surrogates WHERE id=?", (sid,))
+        if not rows:
+            return None, None
+        sur = PolynomialSurrogate.from_dict(json.loads(rows[0]["payload"]))
+        sur.disabled = bool(rows[0]["disabled"])   # колонка — источник истины (отключение без переобучения)
+        sur.status = rows[0]["status"]
+        return sur, rows[0]
+
+    def r_surrogate_train(self, s, body):
+        from afina.eng6.surrogate import PolynomialSurrogate
+        sid = body.get("id") or f"SUR-{int(time.time() * 1000) % 10 ** 8}"
+        sur = PolynomialSurrogate(sid, body.get("model_ref", "?"), int(body.get("degree", 2)),
+                                  body.get("feature_names"))
+        res = sur.train([list(map(float, p)) for p in body.get("points", [])])
+        if res["status"] != "trained":
+            return 200, res
+        s.app.store.x("""INSERT OR REPLACE INTO surrogates(id,model_ref,kind,payload,status,disabled,created,created_by)
+                         VALUES(?,?,?,?,?,0,?,?)""",
+                      (sid, sur.model_ref, f"poly{sur.degree}", json.dumps(sur.to_dict(), ensure_ascii=False),
+                       sur.status, time.time(), s.user["login"]))
+        s.app.store.audit(s.user["login"], s.user["role"], f"обучение суррогата {sid} ({sur.model_ref})", sid, "data",
+                          f"RMSE {res['rmse']}; статус «Проверяется» до независимого сравнения")
+        return 200, res
+
+    def r_surrogates_list(self, s, body):
+        rows = s.app.store.q("SELECT id,model_ref,kind,status,disabled,created,created_by FROM surrogates ORDER BY created DESC")
+        return 200, {"surrogates": rows, "mark": "СУРРОГАТ — не приравнивается к физическому решателю (§4.5.8)"}
+
+    def r_surrogate_predict(self, s, body):
+        sur, row = s.app._load_surrogate(body.get("id", ""))
+        if not sur:
+            return 404, {"error": "суррогат не найден"}
+        return 200, sur.predict([float(v) for v in body.get("x", [])])
+
+    def r_surrogate_compare(self, s, body, sid=None):
+        from afina.eng6.surrogate import rf01_solver
+        sur, row = s.app._load_surrogate(sid)
+        if not sur:
+            return 404, {"error": "суррогат не найден"}
+        if not sur.model_ref.startswith("RF-01"):
+            return 400, {"error": f"для model_ref «{sur.model_ref}» основной решатель сравнения не подключён — "
+                                  "статус «Валидирована» без сравнения не выдаётся (честный отказ)"}
+        solver = rf01_solver(body.get("model_key", "OKUMURA_HATA"), body.get("env", "urban"))
+        try:
+            res = sur.compare(solver, [list(map(float, x)) for x in body.get("test_points", [])])
+        except Exception as e:
+            return 400, {"error": f"сравнение не выполнено: {e!r} — результат основного решателя не подменяется"}
+        s.app.store.x("UPDATE surrogates SET compare_result=? WHERE id=?",
+                      (json.dumps({k: res[k] for k in ("status", "n_test", "rmse_independent", "max_abs_err")},
+                                  ensure_ascii=False), sid))
+        s.app.store.audit(s.user["login"], s.user["role"], f"сравнение суррогата {sid} с основным решателем",
+                          sid, "data", f"RMSE(незав.) {res.get('rmse_independent')}")
+        return 200, res
+
+    def r_surrogate_validate(self, s, body, sid=None):
+        sur, row = s.app._load_surrogate(sid)
+        if not sur:
+            return 404, {"error": "суррогат не найден"}
+        if not row["compare_result"]:
+            return 400, {"error": "валидация без сравнения с основным решателем невозможна (§4.5.8, §4.5.9)"}
+        if not body.get("basis", "").strip():
+            return 400, {"error": "требуется основание валидации"}
+        s.app.store.x("UPDATE surrogates SET status=?, validated_by=?, validation_basis=? WHERE id=?",
+                      ("Валидирована для указанной области", s.user["login"], body["basis"], sid))
+        s.app.store.audit(s.user["login"], s.user["role"], f"суррогат {sid} → «Валидирована для указанной области»",
+                          sid, "data", body["basis"][:80])
+        return 200, {"status": "Валидирована для указанной области", "id": sid,
+                     "domain": sur.domain, "note": "валидация действительна ТОЛЬКО внутри сохранённой области применения"}
+
+    def r_surrogate_disable(self, s, body, sid=None):
+        sur, row = s.app._load_surrogate(sid)
+        if not sur:
+            return 404, {"error": "суррогат не найден"}
+        on = bool(body.get("disabled", True))
+        s.app.store.x("UPDATE surrogates SET disabled=? WHERE id=?", (1 if on else 0, sid))
+        s.app.store.audit(s.user["login"], s.user["role"], f"суррогат {sid}: disabled={on}", sid, "data",
+                          "отключение суррогата не влияет на основное ядро (§4.5.8)")
+        return 200, {"id": sid, "disabled": on}
 
 
 class Handler(BaseHTTPRequestHandler):

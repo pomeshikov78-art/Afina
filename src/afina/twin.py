@@ -5,6 +5,7 @@
 идентифицированные параметры хранятся раздельно (DGT-005, EQP-002); прогноз —
 оценка с горизонтом и неопределённостью (§4.6.3).
 """
+import os
 import time
 from typing import Dict, List, Optional
 
@@ -226,7 +227,7 @@ class ScenarioService:
                                   "delta": round(a1 - a0, 6)}
             ok = True
 
-        sid = f"SCN-{int(time.time() * 1000) % 10 ** 9}"
+        sid = f"SCN-{int(time.time() * 1000) % 10 ** 9}-{os.urandom(2).hex().upper()}"
         record = {"id": sid, "object_id": object_id, "kind": kind, "params": params,
                   "base_observed": base["observed"], "result": res, "status": "done" if ok else res.get("forecast", {}).get("status", "error"),
                   "marked": "оценка (не факт)", "validated": 0, "created": time.time(), "created_by": by}

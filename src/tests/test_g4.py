@@ -183,6 +183,114 @@ class TestOptUnit(unittest.TestCase):
         self.assertLess(r["tco_sensitivity"]["minus20_opex"], r["tco"])
 
 
+# ============ Часть 1в: юнит-тесты G4.3 (суррогаты MOD-006, 3D-загрузчики) ============
+
+class TestSurrogateUnit(unittest.TestCase):
+    @staticmethod
+    def _train_set():
+        from afina.eng6.surrogate import rf01_solver
+        solver = rf01_solver("OKUMURA_HATA")
+        return solver, [[f, d, hb, hm, solver([f, d, hb, hm])]
+                        for f in (200, 500, 900, 1200, 1500) for d in (1, 3, 7, 12, 18)
+                        for hb in (30, 60, 120) for hm in (1, 2, 4)]
+
+    def test_01_train_predict_domain(self):
+        from afina.eng6.surrogate import PolynomialSurrogate
+        solver, pts = self._train_set()
+        s = PolynomialSurrogate("SUR-1", "RF-01/OKUMURA_HATA", 2, ["f_mhz", "d_km", "h_bs", "h_ms"])
+        tr = s.train(pts)
+        self.assertEqual(tr["status"], "trained")
+        self.assertLess(tr["rmse"], 6.0)          # полином-2 против Хаты: метры/единицы дБ, не «точная копия»
+        self.assertIn("СУРРОГАТ", tr["marked"])   # всегда маркируется
+        p = s.predict([900, 5, 60, 2])
+        self.assertEqual(p["status"], "ok")
+        self.assertLess(abs(p["value"] - solver([900, 5, 60, 2])), 10.0)
+        o = s.predict([2600, 5, 60, 2])           # выход за обучающий диапазон
+        self.assertEqual(o["status"], "out_of_domain")
+        self.assertTrue(o["outside"])
+
+    def test_02_degenerate_set_refused(self):
+        """Постоянный признак — честный отказ: коэффициент не идентифицируется."""
+        from afina.eng6.surrogate import PolynomialSurrogate
+        s = PolynomialSurrogate("SUR-2", "X", 1, ["a", "b"])
+        r = s.train([[1, 2, 3], [2, 2, 5], [3, 2, 7], [4, 2, 9]])
+        self.assertEqual(r["status"], "insufficient_data")
+        self.assertIn("не варьируются", r["error"])
+
+    def test_03_compare_and_disable(self):
+        from afina.eng6.surrogate import PolynomialSurrogate, PolynomialSurrogate as PS
+        solver, pts = self._train_set()
+        s = PolynomialSurrogate("SUR-3", "RF-01/OKUMURA_HATA", 2, ["f_mhz", "d_km", "h_bs", "h_ms"])
+        s.train(pts)
+        cmp = s.compare(solver, [[800, 4, 50, 2], [1200, 9, 100, 3], [300, 2, 40, 1]])
+        self.assertEqual(cmp["status"], "compared")
+        self.assertLess(cmp["rmse_independent"], 15.0)
+        s.disabled = True
+        self.assertEqual(s.predict([900, 5, 60, 2])["status"], "disabled")
+        # round-trip сериализации сохраняет поведение
+        s2 = PS.from_dict(s.to_dict())
+        self.assertTrue(s2.disabled)
+
+    def test_04_gltf_normals_uvs_indices(self):
+        """G4 (остаток G3): glTF — NORMAL, TEXCOORD_0 и индексы читаются."""
+        import base64, struct
+        from afina.gis.models3d import load_gltf
+        pos = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+        nrm = struct.pack("<9f", 0, 0, 1, 0, 0, 1, 0, 0, 1)
+        uv = struct.pack("<6f", 0, 0, 1, 0, 0, 1)
+        idx = struct.pack("<3H", 0, 1, 2)
+        blob = idx + b"\x00\x00" + pos + nrm + uv   # выравнивание 4 байта
+        uri = "data:application/octet-stream;base64," + base64.b64encode(blob).decode()
+        g = {"buffers": [{"uri": uri, "byteLength": len(blob)}],
+             "bufferViews": [
+                 {"buffer": 0, "byteOffset": 0, "byteLength": 6},
+                 {"buffer": 0, "byteOffset": 8, "byteLength": 36},
+                 {"buffer": 0, "byteOffset": 44, "byteLength": 36},
+                 {"buffer": 0, "byteOffset": 80, "byteLength": 24}],
+             "accessors": [
+                 {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+                 {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC3"},
+                 {"bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC2"},
+                 {"bufferView": 0, "componentType": 5123, "count": 3, "type": "SCALAR"}],
+             "meshes": [{"name": "tri", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2},
+                                                        "indices": 3}]}]}
+        r = load_gltf(g)
+        m = r["meshes"][0]
+        self.assertEqual(m["normals"][0], [0.0, 0.0, 1.0])
+        self.assertEqual(m["uvs"][1], [1.0, 0.0])
+        self.assertEqual(m["indices"], [0, 1, 2])
+        self.assertEqual(m["triangle_count"], 1)
+
+    def test_05_ifc_extrusion_geometry(self):
+        """G4 (остаток G3): IfcExtrudedAreaSolid → призма в абсолютных координатах."""
+        from afina.gis.models3d import load_ifc_structure
+        step = """ISO-10303-21;
+HEADER;
+ENDSEC;
+DATA;
+#10=IFCCARTESIANPOINT('',(0.,0.,0.));
+#11=IFCAXIS2PLACEMENT3D(#10,$,$);
+#12=IFCLOCALPLACEMENT($,#11);
+#20=IFCCARTESIANPOINT('',(1.,1.));
+#21=IFCAXIS2PLACEMENT2D(#20,$);
+#22=IFCRECTANGLEPROFILEDEF(.AREA.,'Профиль',#21,4.0,0.3);
+#23=IFCDIRECTION('',(0.,0.,1.));
+#24=IFCEXTRUDEDAREASOLID(#22,#11,#23,3.0);
+#25=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#24));
+#26=IFCPRODUCTDEFINITIONSHAPE($,$,(#25));
+#5=IFCWALL('0w1',$,'Стена 1',$,#12,#26,'t');
+ENDSEC;
+END-ISO-10303-21;"""
+        r = load_ifc_structure(step)
+        self.assertEqual(r["geometry"]["solids_built"], 1)
+        g = r["elements"]["walls"][0]["geometry"][0]
+        self.assertEqual(g["type"], "extruded_prism")
+        self.assertAlmostEqual(g["depth"], 3.0)
+        self.assertEqual(len(g["vertices"]), 8)
+        self.assertAlmostEqual(g["vertices"][0][0], -1.0)   # профиль 4.0 с центром в x=1
+        self.assertAlmostEqual(g["vertices"][-1][2], 3.0)   # выдавливание вверх на 3.0
+
+
 # ============ Часть 2: сквозные HTTP-тесты G4 ============
 PORT = 8496
 BASE = f"http://127.0.0.1:{PORT}/api/v1"
@@ -302,6 +410,68 @@ class TestG4E2E(unittest.TestCase):
         self.assertIn("tco_sensitivity", st2["result"])
         # незарегистрированная функция по-прежнему отклоняется (тихая подмена запрещена)
         call("POST", "/calc", {"function": "MAGIC-99"}, token=self.et, expect=400)
+
+    def test_04_cosim01_e2e(self):
+        """G4.3: Co-Simulation через очередь — ID сценария, единицы, версии, ошибка решателя."""
+        j = call("POST", "/calc", {"function": "COSIM-01", "scenario_id": "CS-DEMO-1",
+                                   "seed": {"w_nom": 2500, "w_peak": 4200, "t_ambient_c": 33,
+                                            "t_limit_c": 40, "mtbf_h": 9000, "mttr_h": 5}},
+                 token=self.et, expect=202)[1]
+        for _ in range(60):
+            st = call("GET", f"/calc/{j['job_id']}", token=self.et, expect=200)[1]
+            if st["status"] in ("done", "error"): break
+            time.sleep(0.1)
+        self.assertEqual(st["status"], "done")
+        res = st["result"]
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["scenario_id"], "CS-DEMO-1")
+        self.assertEqual(res["versions"]["PWR-01"], "1.0.0")
+        self.assertTrue(res["data"]["t_cabinet_c"] > 33)
+        self.assertIn("availability", res["data"])
+        self.assertEqual(res["unit_checks"], "единицы согласованы на всех связках (ENG-004)")
+        # неполный seed — ошибка решателя НЕ подменяется значением по умолчанию
+        j2 = call("POST", "/calc", {"function": "COSIM-01", "seed": {"w_nom": 1000}},
+                  token=self.et, expect=202)[1]
+        for _ in range(60):
+            st2 = call("GET", f"/calc/{j2['job_id']}", token=self.et, expect=200)[1]
+            if st2["status"] in ("done", "error"): break
+            time.sleep(0.1)
+        r2 = st2.get("result") or {}
+        self.assertFalse(r2.get("ok", True))
+        self.assertIn("не хватает входов", str(r2.get("log")))
+
+    def test_05_surrogate_service_e2e(self):
+        """G4.3: суррогат как сервис — обучение, домен, сравнение, валидация, отключение."""
+        from afina.eng6.surrogate import rf01_solver
+        solver = rf01_solver("OKUMURA_HATA")
+        pts = [[f, d, hb, hm, solver([f, d, hb, hm])]
+               for f in (200, 700, 1300) for d in (1, 5, 12) for hb in (30, 80) for hm in (1.5, 3)]
+        tr = call("POST", "/surrogate/train", {"id": "SUR-E2E", "model_ref": "RF-01/OKUMURA_HATA",
+                                               "degree": 2, "feature_names": ["f_mhz", "d_km", "h_bs", "h_ms"],
+                                               "points": pts}, token=self.et, expect=200)[1]
+        self.assertEqual(tr["status"], "trained")
+        self.assertIn("СУРРОГАТ", tr["marked"])
+        p = call("POST", "/surrogate/predict", {"id": "SUR-E2E", "x": [700, 5, 80, 2]}, token=self.et, expect=200)[1]
+        self.assertEqual(p["status"], "ok")
+        o = call("POST", "/surrogate/predict", {"id": "SUR-E2E", "x": [3000, 5, 80, 2]}, token=self.et, expect=200)[1]
+        self.assertEqual(o["status"], "out_of_domain")
+        # валидация без сравнения невозможна (честный порядок)
+        call("POST", "/surrogates/SUR-E2E/validate", {"basis": "хочу"}, token=self.vt, expect=400)
+        c = call("POST", "/surrogates/SUR-E2E/compare", {"test_points": [[600, 4, 60, 2], [900, 8, 100, 3]]},
+                 token=self.et, expect=200)[1]
+        self.assertEqual(c["status"], "compared")
+        v = call("POST", "/surrogates/SUR-E2E/validate", {"basis": f"RMSE(незав.)={c['rmse_independent']} ≤ порога"},
+                 token=self.vt, expect=200)[1]
+        self.assertEqual(v["status"], "Валидирована для указанной области")
+        # отключение (возможность отключения §4.5.8) — роль Администратор данных
+        call("POST", "/register", {"login": "dadm1", "password": "p4", "role": "Администратор данных"},
+             token=self.at, expect=200)
+        dtoken = call("POST", "/login", {"login": "dadm1", "password": "p4"}, expect=200)[1]["token"]
+        call("POST", "/surrogates/SUR-E2E/disable", {"disabled": True}, token=dtoken, expect=200)
+        d = call("POST", "/surrogate/predict", {"id": "SUR-E2E", "x": [700, 5, 80, 2]}, token=self.et, expect=200)[1]
+        self.assertEqual(d["status"], "disabled")
+        lst = call("GET", "/surrogates", token=self.et, expect=200)[1]
+        self.assertEqual(lst["surrogates"][0]["disabled"], 1)
 
 
 if __name__ == "__main__":
