@@ -89,3 +89,61 @@ def lcc(capex: float, years: int, opex_per_year: float, discount: float = 0.08,
     tco_lo = capex + sum(opex_per_year * 0.8 / (1 + discount) ** t for t in range(1, years + 1)) - disposal / (1 + discount) ** years
     return {"tco": round(tco, 1), "tco_sensitivity": {"minus20_opex": round(tco_lo, 1), "plus20_opex": round(tco_hi, 1)},
             "years": years, "discount": discount}
+
+
+# ---------- декларативные ограничения (G4.2): данные, а не код ----------
+def declarative_constraints(specs: List[Dict]) -> List[Callable[[Dict], Optional[str]]]:
+    """Преобразование декларативных спецификаций ограничений в проверяющие функции.
+
+    Поддержаны: subset_of, forbidden_value, all_required, numeric_bound.
+    Причина отказа всегда человекочитаема (ENG-006, 3DM-003)."""
+    fns = []
+    for sp in specs or []:
+        t = sp.get("type")
+        if t == "subset_of":
+            f = sp["field"]; vals = set(sp["values"])
+            fns.append(lambda v, f=f, vals=vals: None if v.get(f) in vals
+                       else f"{f}=«{v.get(f)}» вне допустимого множества {sorted(vals)}")
+        elif t == "forbidden_value":
+            f = sp["field"]; bad = sp["value"]
+            fns.append(lambda v, f=f, bad=bad: f"{f}=«{bad}» запрещено" if v.get(f) == bad else None)
+        elif t == "all_required":
+            fs = list(sp["fields"])
+            fns.append(lambda v, fs=fs: None if all(v.get(x) is not None for x in fs)
+                       else f"не заполнены обязательные поля: {[x for x in fs if v.get(x) is None]}")
+        elif t == "numeric_bound":
+            f = sp["field"]; lo = sp.get("min"); hi = sp.get("max")
+            def _nb(v, f=f, lo=lo, hi=hi):
+                x = v.get(f)
+                if x is None: return f"{f}: значение не определено"
+                if lo is not None and x < lo: return f"{f}={x} < минимума {lo}"
+                if hi is not None and x > hi: return f"{f}={x} > максимума {hi}"
+                return None
+            fns.append(_nb)
+        else:
+            raise ValueError(f"тип ограничения «{t}» не поддержан — запуск отклоняется (тихая подмена запрещена)")
+    return fns
+
+
+def optimize(variants: List[Dict], criteria: List[Dict], constraints: List[Dict] = None) -> Dict:
+    """OPT-01 полный цикл (§4.5.4): допустимое множество → Парето → взвешенное ранжирование.
+
+    Вариант, нарушающий обязательное ограничение, НЕ может быть «лучшим» (ENG-006):
+    отклонённые возвращаются отдельно, с причиной."""
+    crits = [Criterion(**{k: v for k, v in c.items() if k in Criterion.__dataclass_fields__}) for c in criteria]
+    fns = declarative_constraints(constraints)
+    sep = feasible(variants, crits, fns)
+    ok = sep["feasible"]
+    ranked = rank_weighted(ok, crits)
+    front = pareto_front(ok, crits) if ok else []
+    best = ranked[0] if ranked else None
+    if best is not None and best.get("id") in front:
+        note = "лучший по взвешенной оценке входит в Парето-фронт"
+    elif best is not None:
+        note = "лучший по взвешенной оценке НЕ входит в Парето-фронт — решение зависит от весов; показано оба результата"
+    else:
+        note = "допустимых вариантов нет: ни один не может быть признан лучшим (ENG-006)"
+    return {"feasible_count": len(ok), "rejected_count": len(sep["rejected"]),
+            "rejected": sep["rejected"], "pareto_front": front, "ranked": ranked,
+            "best": best, "note": note,
+            "rule": "сначала фильтрация по жёстким ограничениям, затем ранжирование; нарушение ограничения не компенсируется высоким баллом"}

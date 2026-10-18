@@ -142,6 +142,47 @@ class TestExplainUnit(unittest.TestCase):
         self.assertTrue(any("не подменяет расчётное ядро" in p for p in AI_POLICY))
 
 
+# ============ Часть 1б: юнит-тесты G4.2 (OPT-01/LCC-01) ============
+
+class TestOptUnit(unittest.TestCase):
+    def test_01_hard_constraint_blocks_best(self):
+        """ENG-006: вариант, нарушающий обязательное ограничение, не может быть «лучшим»."""
+        from afina.eng6.opt import optimize
+        r = optimize(
+            [{"id": "A", "cost": 100, "cover": 80}, {"id": "B", "cost": 10, "cover": 99}],
+            [{"key": "cost", "name": "Стоимость", "direction": "min"},
+             {"key": "cover", "name": "Покрытие", "direction": "max", "hard_min": 90}],
+            [{"type": "numeric_bound", "field": "cost", "min": 50}])
+        self.assertEqual(r["feasible_count"], 0)
+        self.assertEqual(r["rejected_count"], 2)
+        self.assertIsNone(r["best"])
+        self.assertTrue(all(x["reason"] for x in r["rejected"]))
+
+    def test_02_pareto_and_weights_separated(self):
+        """Парето-фронт и взвешенное ранжирование — разные результаты; противоречие отмечено."""
+        from afina.eng6.opt import optimize
+        r = optimize(
+            [{"id": "A", "cost": 100, "cover": 80}, {"id": "B", "cost": 60, "cover": 60},
+             {"id": "C", "cost": 120, "cover": 70}],
+            [{"key": "cost", "name": "Стоимость", "direction": "min", "weight": 3},
+             {"key": "cover", "name": "Покрытие", "direction": "max", "weight": 1}])
+        self.assertEqual(set(r["pareto_front"]), {"A", "B"})   # C доминируется A
+        self.assertIn(r["best"]["id"], ("A", "B"))
+
+    def test_03_unknown_constraint_type_rejected(self):
+        from afina.eng6.opt import declarative_constraints
+        with self.assertRaises(ValueError):
+            declarative_constraints([{"type": "магия", "field": "x"}])
+
+    def test_04_lcc_math(self):
+        """LCC-01: TCO = CAPEX + PV(OPEX) − PV(утилизация); чувствительность ±20 %."""
+        from afina.eng6.opt import lcc
+        r = lcc(capex=1000.0, years=2, opex_per_year=100.0, discount=0.0, disposal=50.0)
+        self.assertAlmostEqual(r["tco"], 1000 + 200 - 50)
+        self.assertGreater(r["tco_sensitivity"]["plus20_opex"], r["tco"])
+        self.assertLess(r["tco_sensitivity"]["minus20_opex"], r["tco"])
+
+
 # ============ Часть 2: сквозные HTTP-тесты G4 ============
 PORT = 8496
 BASE = f"http://127.0.0.1:{PORT}/api/v1"
@@ -226,6 +267,41 @@ class TestG4E2E(unittest.TestCase):
         h = call("GET", "/twins/OBJ-G4", token=self.et, expect=200)[1]
         self.assertIn("dt", h)  # двойник работает без ИИ
         self.app.ai_enabled = True
+
+    def test_03_opt01_lcc01_as_service(self):
+        """G4.2: OPT-01 и LCC-01 — через очередь расчётов, с паспортом и аудитом."""
+        j = call("POST", "/calc", {"function": "OPT-01",
+                                   "variants": [{"id": "В1", "cost": 100, "cover": 80, "vendor": "РФ"},
+                                                {"id": "В2", "cost": 40, "cover": 97, "vendor": "неизвестен"},
+                                                {"id": "В3", "cost": 130, "cover": 75, "vendor": "РФ"}],
+                                   "criteria": [{"key": "cost", "name": "Стоимость", "direction": "min", "weight": 2, "hard_max": 150},
+                                                {"key": "cover", "name": "Покрытие %", "direction": "max", "weight": 1, "hard_min": 60}],
+                                   "constraints": [{"type": "subset_of", "field": "vendor", "values": ["РФ"]}]},
+                 token=self.et, expect=202)[1]
+        for _ in range(50):
+            st = call("GET", f"/calc/{j['job_id']}", token=self.et, expect=200)[1]
+            if st["status"] in ("done", "error"): break
+            time.sleep(0.1)
+        self.assertEqual(st["status"], "done")
+        res = st["result"]
+        self.assertEqual(res["feasible_count"], 2)
+        self.assertEqual(res["rejected"][0]["variant"]["id"], "В2")
+        self.assertIn("вне допустимого множества", res["rejected"][0]["reason"])
+        self.assertNotIn("В2", res["pareto_front"])
+        self.assertEqual(res["passport"]["function"], "OPT-01")
+        # LCC-01
+        j2 = call("POST", "/calc", {"function": "LCC-01", "capex": 1000000, "years": 10,
+                                    "opex_per_year": 120000, "discount": 0.08},
+                  token=self.et, expect=202)[1]
+        for _ in range(50):
+            st2 = call("GET", f"/calc/{j2['job_id']}", token=self.et, expect=200)[1]
+            if st2["status"] in ("done", "error"): break
+            time.sleep(0.1)
+        self.assertEqual(st2["status"], "done")
+        self.assertIn("tco", st2["result"])
+        self.assertIn("tco_sensitivity", st2["result"])
+        # незарегистрированная функция по-прежнему отклоняется (тихая подмена запрещена)
+        call("POST", "/calc", {"function": "MAGIC-99"}, token=self.et, expect=400)
 
 
 if __name__ == "__main__":

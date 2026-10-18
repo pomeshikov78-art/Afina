@@ -36,6 +36,8 @@ class AfinaApp:
         self.queue.register("RF-03", self._rf03)
         self.queue.register("RF-07", self._rf07)
         self.queue.register("PWR-01", self._pwr01)
+        self.queue.register("OPT-01", self._opt01)
+        self.queue.register("LCC-01", self._lcc01)
 
     # ---------- обработчики расчётов (реальное ядро ENG6+) ----------
     def _rf03(self, payload, progress_cb=None):
@@ -78,6 +80,33 @@ class AfinaApp:
                          gen_fuel_hours=payload.get("gen_fuel_hours", 8))
         p = Passport.new("PWR-01", "PWR_BALANCE", "1.0.0", "Engineering", "L1", payload)
         res = ps.balance(ambient_c=payload.get("ambient_c", 20))
+        p.finish(status="done")
+        res["passport"] = p.to_dict()
+        self._save_calc(p, payload, res)
+        return res
+
+    def _opt01(self, payload, progress_cb=None):
+        from afina.eng6.opt import optimize
+        p = Passport.new("OPT-01", "OPT_MULTI", "1.0.0", "Engineering", "L1", payload)
+        progress_cb and progress_cb(0.2)
+        try:
+            res = optimize(payload.get("variants", []), payload.get("criteria", []), payload.get("constraints", []))
+        except ValueError as e:
+            p.finish(status="error")
+            return {"error": str(e), "passport": p.to_dict(),
+                    "policy": "неподдержанная спецификация отклоняется, а не игнорируется (запрет тихой деградации)"}
+        progress_cb and progress_cb(0.9)
+        p.finish(status="done")
+        res["passport"] = p.to_dict()
+        self._save_calc(p, payload, res)
+        return res
+
+    def _lcc01(self, payload, progress_cb=None):
+        from afina.eng6.opt import lcc
+        p = Passport.new("LCC-01", "LCC_TCO", "1.0.0", "Engineering", "L1", payload)
+        res = lcc(float(payload.get("capex", 0)), int(payload.get("years", 10)),
+                  float(payload.get("opex_per_year", 0)), float(payload.get("discount", 0.08)),
+                  float(payload.get("disposal", 0)))
         p.finish(status="done")
         res["passport"] = p.to_dict()
         self._save_calc(p, payload, res)
@@ -216,7 +245,7 @@ class AfinaApp:
 
     def r_calc_submit(self, s, body):
         fn = body.get("function")
-        if fn not in ("RF-03", "RF-07", "PWR-01"):
+        if fn not in ("RF-03", "RF-07", "PWR-01", "OPT-01", "LCC-01", "COSIM-01"):
             return 400, {"error": f"функция «{fn}» не зарегистрирована в очереди — запуск невозможен (тихая подмена запрещена)"}
         jid = s.app.queue.submit(fn, body)
         s.app.store.audit(s.user["login"], s.user["role"], f"постановка расчёта {fn} в очередь", jid)
