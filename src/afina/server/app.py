@@ -57,7 +57,7 @@ class AfinaApp:
         step = max(1, len(r.rx_dbm) // 120)
         grid = [row[::step] for row in r.rx_dbm[::step]]
         p.finish(status="done", results_ref=None,
-                 applicability={"model_domain_ok": True}, uncertainty_db=r.uncertainty_db)
+                 applicability={"model_domain_ok": True, "assumptions": r.assumptions}, uncertainty_db=r.uncertainty_db)
         res = {"coverage_pct": r.coverage_pct, "threshold_dbm": r.threshold_dbm,
                "grid": [[round(v, 1) for v in row] for row in grid], "grid_step": step,
                "cell_m": r.cell_m, "assumptions": r.assumptions,
@@ -237,6 +237,10 @@ class AfinaApp:
         # ---- G4.6: аналитика руководителя ----
         add("GET", "/analytics/trends", self.r_analytics_trends)
         add("POST", "/surrogate/demo_train", self.r_surrogate_demo_train, op="run_calc")
+        # ---- G5.1: проект и сводный отчёт (§13.2 шаги 1, 9; DOC-002) ----
+        add("POST", "/projects", self.r_project_create, op="edit_models_cond")
+        add("GET", "/projects", self.r_projects_list)
+        add("GET", "/report/summary", self.r_report_summary)
         return R
 
     # ---------- обработчики ----------
@@ -996,6 +1000,46 @@ class AfinaApp:
         s.app.store.audit(s.user["login"], s.user["role"], f"демо-обучение суррогата {sid} на решателе RF-01", sid, "data",
                           f"{len(pts)} точек, RMSE {res['rmse']} дБ; статус «Проверяется»")
         return 200, res
+
+    # ================= G5.1: проекты и сводный отчёт (§13.2, DOC-002) =================
+    def r_project_create(self, s, body):
+        pid = body.get("id") or f"P-{int(time.time()) % 100000}"
+        s.app.store.x("INSERT OR REPLACE INTO projects(id,name,crs,created,created_by,baseline) VALUES(?,?,?,?,?,?)",
+                      (pid, body.get("name", pid), body.get("crs", "WGS84"), time.time(), s.user["login"], None))
+        s.app.store.audit(s.user["login"], s.user["role"], f"проект {pid} создан (CRS: {body.get('crs', 'WGS84')})", pid, "data")
+        return 200, {"id": pid, "crs": body.get("crs", "WGS84"), "ok": True}
+
+    def r_projects_list(self, s, body):
+        return 200, {"projects": s.app.store.q("SELECT * FROM projects ORDER BY created")}
+
+    def r_report_summary(self, s, body):
+        project = s.query.get("project", ["P-1"])[0]
+        calcs = s.app.store.q("SELECT run_id,function,model,mode,level,inputs_hash,passport,created FROM calcs ORDER BY created")
+        models = []
+        for c in calcs:
+            try:
+                pj = json.loads(c["passport"] or "{}")
+            except Exception:
+                pj = {}
+            models.append({"run_id": c["run_id"], "function": c["function"], "model_id": pj.get("model_id", c["model"]),
+                           "model_version": pj.get("model_version"), "mode": pj.get("mode"), "level": pj.get("level"),
+                           "inputs_hash": pj.get("inputs_hash", c["inputs_hash"]),
+                           "crs": pj.get("crs"), "environment": pj.get("environment"),
+                           "uncertainty_db": pj.get("uncertainty_db"),
+                           "assumptions": (pj.get("applicability") or {}).get("assumptions")})
+        rep = {"project": project, "generated": time.time(), "generator": "Афина NextGen · DOC-002",
+               "data_versions": {
+                   "objects": s.app.store.q("SELECT COUNT(*) c FROM objects WHERE project=?", (project,))[0]["c"],
+                   "baselines": s.app.store.q("SELECT id,content_hash,created,created_by FROM baselines WHERE project=? ORDER BY created", (project,)),
+                   "catalog_sha": None},
+               "models_runs": models,
+               "requirements_ref": (os.path.basename(s.app.requirements_path) if s.app.requirements_path else None),
+               "note": "отчёт включает версии данных, моделей и допущения (§13.2 шаг 9); допущения берутся из паспортов запусков, не сочиняются"}
+        import hashlib as H
+        cat = s.app.store.q("SELECT COUNT(*) c FROM equipment")[0]["c"]
+        if cat:
+            rep["data_versions"]["catalog_sha"] = H.sha256(json.dumps(s.app.store.q("SELECT id,year_from FROM equipment ORDER BY id"), ensure_ascii=False).encode()).hexdigest()[:16]
+        return 200, rep
 
 
 class Handler(BaseHTTPRequestHandler):
