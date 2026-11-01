@@ -1,7 +1,7 @@
 {
  "document": "МАНИФЕСТ ЕДИНОЙ ПОСТАВКИ «Афина» (линия A + линия B + unified)",
  "manifest_version": "1.0.0",
- "generated_at": "2026-11-01 16:40:22",
+ "generated_at": "2026-11-01 17:13:42",
  "hash_algorithm": "sha256 (пересчёт в момент генерации)",
  "verdict": "COMPLETE",
  "problems": [],
@@ -76,8 +76,8 @@
       {
        "path": "afina/src/afina",
        "kind": "dir",
-       "files": 34,
-       "bytes": 364546,
+       "files": 49,
+       "bytes": 628031,
        "present": true
       },
       {
@@ -621,8 +621,8 @@
   },
   "C_unified": {
    "title": "Единая программа — артефакты unified/",
-   "items_total": 56,
-   "items_intact": 56,
+   "items_total": 62,
+   "items_intact": 62,
    "missing": [],
    "entries": [
     {
@@ -636,15 +636,15 @@
      "path": "unified/bridge/eng6_probe.mjs",
      "kind": "file",
      "present": true,
-     "bytes": 8069,
-     "sha256": "a24b1c96f258d152d510c2cf7d33ad42f19d81885d3826328c52927646e08bba"
+     "bytes": 8372,
+     "sha256": "8d3fe157a0f290c5582ab4995d6c363373f5b0edaad93ffecb6b2d259f7c582d"
     },
     {
      "path": "unified/bridge/backend_arc002.py",
      "kind": "file",
      "present": true,
-     "bytes": 36008,
-     "sha256": "ea80243eb81da82f4c72aba045ce5525d1b6d676e512f81afe774d28605d1871"
+     "bytes": 37870,
+     "sha256": "96a59c95cfaa99cdfce32643f7a2bf7f0622ab35ed48a8446172a4d73a2c73cc"
     },
     {
      "path": "unified/bridge/xverify.py",
@@ -708,6 +708,20 @@
      "present": true,
      "bytes": 9989,
      "sha256": "f88d601afe0edcb1cecec1e6100944cf1171e131179dc3abb6e6ce7591491ee0"
+    },
+    {
+     "path": "unified/bridge/signal_models.py",
+     "kind": "file",
+     "present": true,
+     "bytes": 26443,
+     "sha256": "634de594854362c386841b85f4023330f382929b1650c24cb56e9754cad8f4a3"
+    },
+    {
+     "path": "unified/bridge/comm_sim.py",
+     "kind": "file",
+     "present": true,
+     "bytes": 16106,
+     "sha256": "b7ad43d79fb30c43ccb8d2a0cf16ce40de76ba4fb9dc6ce30dc36bc7497b355f"
     },
     {
      "path": "unified/ui/workspace.html",
@@ -790,15 +804,15 @@
      "path": "unified/rtm/build_unified_rtm.py",
      "kind": "file",
      "present": true,
-     "bytes": 26542,
-     "sha256": "a1a8c51fcb6834498b904612d34c4e7eb6463c1a92abf854dc51a3160c498d2e"
+     "bytes": 29335,
+     "sha256": "93aeb6797e396299da6b943e4cb9f6406bb17d0b66d01b1e781f8407ce9a7c8d"
     },
     {
      "path": "unified/rtm/build_unified_manifest.py",
      "kind": "file",
      "present": true,
-     "bytes": 10097,
-     "sha256": "0a7b4c20b8587dd30b943464df8445fd1218961efe5f69d18717f33035b06e25"
+     "bytes": 10229,
+     "sha256": "26d423dfa1d3f77dd68220458e9fde9dce2ea6cfd885b31e849e334a489b551d"
     },
     {
      "path": "unified/rtm/seed_dopolnenie2.json",
@@ -811,15 +825,15 @@
      "path": "unified/rtm/artifacts/RTM_UNIFIED.csv",
      "kind": "file",
      "present": true,
-     "bytes": 82685,
-     "sha256": "1dfbf8b9f5b9d8fc30638440d893fc079ca4c0cf2ff4bbf647ba9cfc7d1adcb4"
+     "bytes": 85395,
+     "sha256": "dd248c6cfd511168a966a1594a557e62c4dd7bba96fe41b35ef51ec91fe54e4f"
     },
     {
      "path": "unified/rtm/artifacts/RTM_UNIFIED.json",
      "kind": "file",
      "present": true,
-     "bytes": 111307,
-     "sha256": "e89b6d39b6767b0126be2edc100d068bd68d473ff9f5991d117b239aa27bd26c"
+     "bytes": 114317,
+     "sha256": "17ba11216ee774bc00a1caeb2cbbd4ec449a6aad74dd98a2cc42d3a33ad0d0c3"
     },
     {
      "path": "unified/README.md",
@@ -920,6 +934,13 @@
      "sha256": "c1865f2baf12d1bfef38fa004c9a4d86dfbdb5b8070c624dd2e7f5cc7d371291"
     },
     {
+     "path": "unified/docs/06_SIGNAL_MODELING.md",
+     "kind": "file",
+     "present": true,
+     "bytes": 11413,
+     "sha256": "b7d6c67a8526471c1bc20bba117160aa1140e4652189529f6b91cb2f9ebf4ae3"
+    },
+    {
      "path": "unified/bridge/tests/test_audit_bridge.py",
      "kind": "file",
      "present": true,
@@ -946,6 +967,13 @@
      "present": true,
      "bytes": 4037,
      "sha256": "ae2548ee0466e43bd3c737ec147750164b5dfea15df41c804586ff785535bec7"
+    },
+    {
+     "path": "unified/bridge/tests/test_comm_sim.py",
+     "kind": "file",
+     "present": true,
+     "bytes": 5535,
+     "sha256": "2e0ad47c2445817a1521a38220cc763108aca62cdd45f6ceba93c271f07711b1"
     },
     {
      "path": "unified/bridge/tests/test_datamodel.py",
@@ -990,11 +1018,18 @@
      "sha256": "0786fc995324a889db374bcaa2b56a317eb0e6bcd70525142115e37b75c5990c"
     },
     {
-     "path": "unified/protocols/ПРОТОКОЛ_ARC002_XVER_20261027_012539.json",
+     "path": "unified/bridge/tests/test_signal_models.py",
      "kind": "file",
      "present": true,
-     "bytes": 343089,
-     "sha256": "219a01ae382f6ed6700c3b7da38a78a4e15961f4435b019963475c081f305413"
+     "bytes": 8788,
+     "sha256": "d394320b2e512877718eea6111806a537ba12cbb625a228f46e2c7b13dd72f55"
+    },
+    {
+     "path": "unified/protocols/ПРОТОКОЛ_ARC002_XVER_20261101_165354.json",
+     "kind": "file",
+     "present": true,
+     "bytes": 354547,
+     "sha256": "f7554cdd5a940d7b3df5d91f68f114f14d2fdb357602bbce7d3b5af562742b4c"
     },
     {
      "path": "unified/protocols/ПРОТОКОЛ_UNIF_E2E_20261027_013934.json",
@@ -1004,11 +1039,11 @@
      "sha256": "94a78499ee420a82079f4f24eb5cd03467832a56b8873e84c37e46828fd11ac9"
     },
     {
-     "path": "unified/protocols/ПРОТОКОЛ_CROSS_ANCHOR_20261027_045817.json",
+     "path": "unified/protocols/ПРОТОКОЛ_CROSS_ANCHOR_20261101_170927.json",
      "kind": "file",
      "present": true,
      "bytes": 912,
-     "sha256": "91ea3b867b525848fccb153d6a4e417f1634e4e631534daf67735e8f53533a1b"
+     "sha256": "b547dfc00f1e9b6b26d648830aad2d9efd6c0d40fa13efb9fe6c37cb4efab4a8"
     },
     {
      "path": "unified/protocols/ОТЧЁТ_VALIDATE_DEPLOY_20261027_013934.json",
@@ -1016,6 +1051,13 @@
      "present": true,
      "bytes": 3022,
      "sha256": "7231353028e0452d38381dc7c751b37df962b297d20a4bf2b27cfe60b2dbdcc8"
+    },
+    {
+     "path": "unified/protocols/ПРОТОКОЛ_SIM_SVYAZ_20261101_170947.json",
+     "kind": "file",
+     "present": true,
+     "bytes": 6418,
+     "sha256": "3165cefc5c2235c17f87f5897aa61b8f92bcf7bf82917bb27a18136a9ddd55bb"
     }
    ]
   }
@@ -1023,6 +1065,6 @@
  "summary": {
   "A": "17/18 позиций без изменений хэшей",
   "B": "13/13 позиций на месте; вендор — соответствует",
-  "C": "56/56 артефактов на месте"
+  "C": "62/62 артефактов на месте"
  }
 }

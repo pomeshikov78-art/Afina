@@ -105,7 +105,8 @@ def section_c() -> dict:
     entries = []
     bridge = ["eng6_js_client.py", "eng6_probe.mjs", "backend_arc002.py", "xverify.py",
               "datamodel_map.py", "plan_service.py", "platform_db.py", "audit_bridge.py",
-              "platform_client.py", "master_chain_sync.py", "scenario_export.py", "pg_export.py"]
+              "platform_client.py", "master_chain_sync.py", "scenario_export.py", "pg_export.py",
+              "signal_models.py", "comm_sim.py"]
     entries += [file_entry(os.path.join("unified", "bridge", f), REPO) for f in bridge]
     entries += [file_entry(os.path.join("unified", p), REPO) for p in
                 ("ui/workspace.html", "ci/unified-ci.yml", "deploy/docker-compose.unified.yml",
@@ -122,13 +123,14 @@ def section_c() -> dict:
                  "installer/test_launcher_contract.py", "installer/README.md",
                  "docs/02_REPO_ANALYSIS_2026-10-26.md", "docs/03_IP_AUDIT_LETTER_DRAFT.md",
                  "docs/04_LINE_A_CHANGES.md",
-                 "docs/05_BIBLIOGRAPHY.md")]
+                 "docs/05_BIBLIOGRAPHY.md", "docs/06_SIGNAL_MODELING.md")]
     entries += [file_entry(os.path.join("unified", "bridge", "tests", f), REPO) for f in
                 sorted(os.listdir(os.path.join(UNIFIED, "bridge", "tests")))
                 if f.startswith("test_") and f.endswith(".py")]
     # последние протоколы каждого типа
     for pat in ("ПРОТОКОЛ_ARC002_XVER_*.json", "ПРОТОКОЛ_UNIF_E2E_*.json",
-                "ПРОТОКОЛ_CROSS_ANCHOR_*.json", "ОТЧЁТ_VALIDATE_DEPLOY_*.json"):
+                "ПРОТОКОЛ_CROSS_ANCHOR_*.json", "ОТЧЁТ_VALIDATE_DEPLOY_*.json",
+                "ПРОТОКОЛ_SIM_SVYAZ_*.json"):
         hits = sorted(glob.glob(os.path.join(UNIFIED, "protocols", pat)))
         if hits:
             entries.append(file_entry(hits[-1], REPO))

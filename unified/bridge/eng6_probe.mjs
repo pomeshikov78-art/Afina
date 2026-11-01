@@ -106,6 +106,10 @@ function evaluate(E, p) {
     case 'gas_gamma':
       // ENG6: PROP.gasGamma(f_mhz, tempC, hum) — удельное поглощение, дБ/км
       return E.PROP.gasGamma(Number(p.f_mhz), Number(p.temp_c ?? 15), Number(p.hum ?? 60));
+    case 'ber_uncoded':
+      // ENG6: berUncoded(mod, snr_db) — вероятность ошибки без кодирования
+      // (BPSK/QPSK/GMSK: Q(√(2γ)); 16QAM: 0.75·Q(√(2γ)/√5); erfc — аппроксимация NR)
+      return E.berUncoded(String(p.mod), Number(p.snr_db));
     default:
       throw new Error('MODEL_UNSUPPORTED: ' + p.model);
   }

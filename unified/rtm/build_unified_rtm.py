@@ -28,7 +28,7 @@ SRC_A = os.path.join(REPO, "afina", "data", "Афина_RTM_машиночита
 SEED_B = os.path.join(HERE, "seed_dopolnenie2.json")
 OUT_DIR = os.path.join(HERE, "artifacts")
 
-XVER_EVIDENCE = "unified/bridge/xverify.py → unified/protocols/ПРОТОКОЛ_ARC002_XVER_*.json (102 точки, RAW→ALIGNED PASS, 26.10.2026)"
+XVER_EVIDENCE = "unified/bridge/xverify.py → unified/protocols/ПРОТОКОЛ_ARC002_XVER_*.json (343 точки, RAW→ALIGNED PASS: 20261101_165354, 01.11.2026)"
 
 # Требования линии A, закрытые работами совмещения (статус обновляется честно —
 # только при наличии протокола в unified/protocols/).
@@ -48,9 +48,9 @@ UNIF_REQUIREMENTS = [
      "evidence": "unified/bridge/eng6_js_client.py; tests/test_client.py 7/7 (прогон 26.10.2026)",
      "status": "подтверждено прогоном 26.10.2026 (песочница 2 vCPU/1 ГБ)"},
     {"id": "UNIF-02", "priority": "P0",
-     "text": "Кросс-верификация моделей двух линий (XVER): FSPL, Окамура–Хата, COST-231, Френель, kTB (Гц⇄кГц — ENG-004), J(v) ITU-R P.526, оптический бюджет (NET-01⇄FIBER.loss), КОМПОЗИТНЫЙ уровень — настоящий ENG6.calcLink (prop/rx/noise ⇄ RF-01/RF-07); двухстадийный протокол RAW→ALIGNED",
+     "text": "Кросс-верификация моделей двух линий (XVER): FSPL, Окамура–Хата, COST-231, Френель, kTB (Гц⇄кГц — ENG-004), J(v) ITU-R P.526, оптический бюджет (NET-01⇄FIBER.loss), КОМПОЗИТНЫЙ уровень — настоящий ENG6.calcLink (prop/rx/noise ⇄ RF-01/RF-07), BER без кодирования (QPSK/16QAM ⇄ ENG6.berUncoded, erfc libm⇄NR); двухстадийный протокол RAW→ALIGNED",
      "criteria": "ALIGNED PASS: все пары в допуске; расхождения документированы (CM, √1000, hata-suburban, порог J(v)), вендор не изменяется",
-     "evidence": XVER_EVIDENCE + "; 327 точек (325 CONSISTENT): композит calcLink PROP Δ≤0.0002 дБ / RX / NOISE Δ≤0.0006 дБм; f до 7 ГГц — член газа по XVER-GAS-SUBST из канонического источника (OBS-11); OBS-06/10 (порог J(v); REL/NET — решение)",
+     "evidence": XVER_EVIDENCE + "; 343 точки (341 CONSISTENT): композит calcLink PROP Δ≤0.0002 дБ / RX / NOISE Δ≤0.0006 дБм; BER_QPSK/BER_16QAM Δ=0.0 побитово (16 точек, проход №10); f до 7 ГГц — член газа по XVER-GAS-SUBST из канонического источника (OBS-11); OBS-06/10 (порог J(v); REL/NET — решение)",
      "status": "подтверждено прогоном 26.10.2026 (песочница 2 vCPU/1 ГБ)"},
     {"id": "UNIF-03", "priority": "P0",
      "text": "Единая модель данных: Прил. Г (ASSET/GEO_OBJECT/ORG_UNIT/TECHNICAL_STATE/заявки) ⇄ контракт ENG6-PLAN; обратный ход в плоские таблицы К-03",
@@ -135,7 +135,7 @@ UNIF_REQUIREMENTS = [
     {"id": "UNIF-20", "priority": "P1",
      "text": "Устранение зазора RF-07 по поглощению в газах: поле gas_absorption_db в LinkBudget (правка линии A №1) + композитная сетка XVER до 7 ГГц",
      "criteria": "обратная совместимость (дефолт 0, 145/145 линии A зелёные); XVER ALIGNED PASS на f 1.4–7 ГГц с документированной подстановкой члена",
-     "evidence": "afina/src/afina/eng6/rf.py; tests/test_backend.py (gas-тест); XVER 327 точек; OBS-11 (остаток: собственная P.676 в линии A)",
+     "evidence": "afina/src/afina/eng6/rf.py; tests/test_backend.py (gas-тест); XVER 343 точки; OBS-11 (остаток: собственная P.676 в линии A)",
      "status": "подтверждено прогоном 27.10.2026 (песочница 2 vCPU/1 ГБ)"},
     {"id": "UNIF-21", "priority": "P1",
      "text": "postMessage-мост клиент платформы ⇄ единое рабочее место: afina:ready / afina:scenario-request / afina:scenario (правка линии A №3); токен сессии через мост не передаётся; приёмник в workspace (анкор-конверсия метров, авто-линии только явно)",
@@ -162,6 +162,16 @@ UNIF_REQUIREMENTS = [
      "criteria": "кросс-сборка NSIS v3 воспроизводима (build_windows_exe.py); стенд 194 файла с sha256-манифестом; PE-заголовок валиден; исполнение — чек-лист из 9 шагов на Windows-стенде",
      "evidence": "unified/installer/ (nsi, build_windows_exe.py, run_unified.pyw, stop_unified.py, test_launcher_contract.py 5/5, README.md); dist/AfinaUnified-Setup-1.0.1.exe 28.7 МБ sha256 94d7bd1598ae849b… (вне git); 1.0.0 отозван — OBS-14 (найден пользователем на Windows-стенде, исправлен, контракт-тесты в CI)",
      "status": "подтверждено частично: сборка/структура/манифест — прогон 27.10.2026 (Linux); исполнение .exe — Windows-стенд (чек-лист в installer/README.md)"},
+    {"id": "UNIF-26", "priority": "P1",
+     "text": "Сигнальный контур: статистические модели канала (AWGN, рэлеевские/райсовские замирания, полигауссовская смесь [9]), обнаружители — энергетический (Нейман—Пирсон, калибровка порога МК), LR для известной смеси, нейросетевой (МЛП 4 признака × 4 нейрона, backprop, детерминированное обучение от зерна); методика сравнения по [2][4][7] библиографии",
+     "criteria": "детерминизм (то же зерно → побитово тот же результат); Pfa_emp ≤ целевая+МК-дрейф; Pd(NN)≈Pd(LR) в AWGN (|Δ|≤0.08); Pd(NN)≫Pd(энерг.) при полигауссовской помехе (+0.3 и более); BER-формулы ⇄ вендор Δ≤1e-6",
+     "evidence": "unified/bridge/signal_models.py; tests/test_signal_models.py 13/13; измерено: AWGN −10 дБ Pd 0.312/0.967/0.972 (энерг./LR/NN), полигаусс −10 дБ 0.083/0.998/0.983; документ 06_SIGNAL_MODELING.md",
+     "status": "подтверждено прогоном 01.11.2026 (песочница 2 vCPU/1 ГБ)"},
+    {"id": "UNIF-27", "priority": "P1",
+     "text": "Моделирование системы связи (SIM_SVYAZ rev1): бюджет линии (FSPL/kTB — вызовы py_rf линии A, пары XVER), доступность рэлеевской линии (аналитика exp(−γreq/γ) ⇄ Монте-Карло), BER по замираниям + кросс-чек против вендора ENG6 через зонд, обнаружение тремя путями в каждом режиме — единый детерминированный протокол JSON/MD",
+     "criteria": "протокол содержит сценарий/зерна/соглашения/ограничения; FSPL ⇄ py_rf Δ≤2.1e-4 (тест-защита); eng6_crosscheck Δ≤1e-6; аналитика доступности ⇄ МК Δ≤0.02; повтор побитово воспроизводим",
+     "evidence": "unified/bridge/comm_sim.py; ПРОТОКОЛ_SIM_SVYAZ_20261101_170947 (5 режимов, eng6_max_delta=7.4e-10, доступность Δ≤0.003); tests/test_comm_sim.py 12/12; 06_SIGNAL_MODELING.md",
+     "status": "подтверждено прогоном 01.11.2026 (песочница 2 vCPU/1 ГБ)"},
     {"id": "UNIF-18", "priority": "P1",
      "text": "Экспорт обстановки платформы в контракт ENG6-PLAN: objects (COM/LINK/ORDER/ORG) → сущности Прил. Г → build_plan_request; RBAC (Инженер-расчётчик создаёт, Администратор аудирует); CRS: градусы WGS-84 + UTM-метры через ГИС-ядро линии A (round-trip), недекодированные единицы — честный пропуск (ENG-004)",
      "criteria": "сквозной live-цикл: объекты через API платформы → экспорт → PLAN-01 в очереди → PARTIAL (red-техника отклонена) → три журнала ANCHORED",

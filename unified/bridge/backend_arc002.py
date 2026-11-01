@@ -100,6 +100,16 @@ PAIRED_MODELS: Dict[str, Dict[str, Any]] = {
                                  "допуск = округление бюджета Python до 2 знаков"},
     "CALC_LINK_NOISE_DBM": {"probe": "calc_link_noise", "tol": 0.011, "unit": "дБм",
                             "note": "noiseDbm calcLink ⇄ kTB Python (−174+10lg B_Гц+NF)"},
+    # BER без кодирования ⇄ ENG6.berUncoded: одни и те же формулы (QPSK: Q(√2γ);
+    # 16QAM: 0.75·Q(√(2γ)/√5)) — сравниваются РЕАЛИЗАЦИИ: erfc из libm (Python)
+    # против аппроксимации Numerical Recipes (вендор). Допуск 1e-6 абс. покрывает
+    # разницу аппроксимаций (относительная погрешность NR ~1e-7).
+    "BER_QPSK": {"probe": "ber_uncoded", "tol": 1e-6, "unit": "BER",
+                 "extra_probe": {"mod": "QPSK"},
+                 "note": "Q(√(2γ)) — Python math.erfc ⇄ ENG6 qFnNR (NR-аппроксимация)"},
+    "BER_16QAM": {"probe": "ber_uncoded", "tol": 1e-6, "unit": "BER",
+                  "extra_probe": {"mod": "16QAM"},
+                  "note": "0.75·Q(√(2γ)/√5) — формула ENG6 воспроизведена Python-стороной дословно"},
 }
 
 # Документированные семантические согласования (стадия ALIGNED).
@@ -219,8 +229,7 @@ class PythonRefBackend(ComputeBackend):
             # RF-07: шум = K_BOLTZMANN_DB + 10·lg(B_Гц) + NF; B_кГц → B_Гц явно (ENG-004)
             bw_hz = float(point["bw_khz"]) * 1000.0
             return py_rf.K_BOLTZMANN_DB + 10.0 * math.log10(bw_hz) + float(point["nf_db"])
-        if m == "DIFFRACTION_J":
-            # J(v) по формуле rf.py::_diffraction_epsilon (ITU-R P.526 аппроксимация):
+        if m == "DIFFRACTION_J":            # J(v) по формуле rf.py::_diffraction_epsilon (ITU-R P.526 аппроксимация):
             #   v ≤ −0.7 → 0; иначе 6.9 + 20·lg(√((v−0.1)²+1) + v − 0.1)
             # (код линии A не изменяется — формула воспроизведена по её документации)
             v = float(point["v"])
@@ -263,6 +272,14 @@ class PythonRefBackend(ComputeBackend):
                 gas_absorption_db=float(kw.get("gas_absorption_db", 0.0)))
             res = lb.result()
             return res["rx_level_dbm"] if m == "CALC_LINK_RX_DBM" else res["noise_floor_dbm"]
+        if m in ("BER_QPSK", "BER_16QAM"):
+            # Формулы ENG6.berUncoded, воспроизведённые через libm-erfc:
+            #   QPSK: Q(√(2γ)) = 0.5·erfc(√(2γ)/√2);  16QAM: 0.75·Q(√(2γ)/√5)
+            snr_lin = 10.0 ** (float(point["snr_db"]) / 10.0)
+            x = math.sqrt(2.0 * snr_lin)
+            if m == "BER_QPSK":
+                return 0.5 * math.erfc(x / math.sqrt(2.0))
+            return 0.75 * 0.5 * math.erfc((x / math.sqrt(5.0)) / math.sqrt(2.0))
         kw = dict(point.get("a_kwargs") or {})
         if m == "COST231_HATA":
             # rf.path_loss_db не пробрасывает cm_db → вызываем модель напрямую (код линии A не изменяется)
@@ -317,9 +334,10 @@ class Eng6ProbeBackend(ComputeBackend):
         for p in points:
             pair = PAIRED_MODELS[p["model"]]
             q: Dict[str, Any] = {"model": pair["probe"]}
+            q.update(pair.get("extra_probe") or {})   # напр. mod для BER-пар
             for k in ("f_mhz", "d_km", "h_bs_m", "h_ms_m", "env", "n", "d1_km", "d2_km", "f_ghz",
                       "bw_khz", "nf_db", "v", "len_km", "att_db_km", "splice_db", "conn_db",
-                      "tx_dbm", "gain_dbi", "temp_c", "hum"):
+                      "tx_dbm", "gain_dbi", "temp_c", "hum", "snr_db"):
                 if p.get(k) is not None:
                     q[k] = p[k]
             payload.append(q)
@@ -446,6 +464,10 @@ def default_grid() -> List[Dict[str, Any]]:
                 pts.append({"model": "CALC_LINK_PROP_DB", **base})
                 pts.append({"model": "CALC_LINK_RX_DBM", **base})
                 pts.append({"model": "CALC_LINK_NOISE_DBM", **base})
+    # BER без кодирования ⇄ ENG6.berUncoded (модуляции QPSK/16QAM, γ = 0…20 дБ)
+    for snr_db in (0.0, 2.0, 5.0, 8.0, 10.0, 12.0, 15.0, 20.0):
+        pts.append({"model": "BER_QPSK", "snr_db": snr_db})
+        pts.append({"model": "BER_16QAM", "snr_db": snr_db})
     return pts
 
 
