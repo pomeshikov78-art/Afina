@@ -1,7 +1,7 @@
 {
  "document": "МАНИФЕСТ ЕДИНОЙ ПОСТАВКИ «Афина» (линия A + линия B + unified)",
  "manifest_version": "1.0.0",
- "generated_at": "2026-10-27 04:58:11",
+ "generated_at": "2026-11-01 16:40:22",
  "hash_algorithm": "sha256 (пересчёт в момент генерации)",
  "verdict": "COMPLETE",
  "problems": [],
@@ -76,8 +76,8 @@
       {
        "path": "afina/src/afina",
        "kind": "dir",
-       "files": 68,
-       "bytes": 961266,
+       "files": 34,
+       "bytes": 364546,
        "present": true
       },
       {
@@ -90,8 +90,8 @@
       {
        "path": "afina/src/tools",
        "kind": "dir",
-       "files": 5,
-       "bytes": 48942,
+       "files": 4,
+       "bytes": 32031,
        "present": true
       }
      ]
@@ -320,8 +320,8 @@
       {
        "path": "afina/src/tests",
        "kind": "dir",
-       "files": 16,
-       "bytes": 373646,
+       "files": 8,
+       "bytes": 134256,
        "present": true
       },
       {
@@ -621,8 +621,8 @@
   },
   "C_unified": {
    "title": "Единая программа — артефакты unified/",
-   "items_total": 55,
-   "items_intact": 55,
+   "items_total": 56,
+   "items_intact": 56,
    "missing": [],
    "entries": [
     {
@@ -797,8 +797,8 @@
      "path": "unified/rtm/build_unified_manifest.py",
      "kind": "file",
      "present": true,
-     "bytes": 10053,
-     "sha256": "a895b68d016fa1b7a57e03e44cd506330942929af03c02819c90b878507739ac"
+     "bytes": 10097,
+     "sha256": "0a7b4c20b8587dd30b943464df8445fd1218961efe5f69d18717f33035b06e25"
     },
     {
      "path": "unified/rtm/seed_dopolnenie2.json",
@@ -913,6 +913,13 @@
      "sha256": "9af742d2a28cb8ebd566d1d3c3504330c8d2fd75dffc954ad88d1b7d3d350174"
     },
     {
+     "path": "unified/docs/05_BIBLIOGRAPHY.md",
+     "kind": "file",
+     "present": true,
+     "bytes": 20565,
+     "sha256": "c1865f2baf12d1bfef38fa004c9a4d86dfbdb5b8070c624dd2e7f5cc7d371291"
+    },
+    {
      "path": "unified/bridge/tests/test_audit_bridge.py",
      "kind": "file",
      "present": true,
@@ -997,11 +1004,11 @@
      "sha256": "94a78499ee420a82079f4f24eb5cd03467832a56b8873e84c37e46828fd11ac9"
     },
     {
-     "path": "unified/protocols/ПРОТОКОЛ_CROSS_ANCHOR_20261027_013724.json",
+     "path": "unified/protocols/ПРОТОКОЛ_CROSS_ANCHOR_20261027_045817.json",
      "kind": "file",
      "present": true,
      "bytes": 912,
-     "sha256": "948fa72817fb945bb1f632dd5426a9f7a8eede0ec289e02b115f18dcfd42671a"
+     "sha256": "91ea3b867b525848fccb153d6a4e417f1634e4e631534daf67735e8f53533a1b"
     },
     {
      "path": "unified/protocols/ОТЧЁТ_VALIDATE_DEPLOY_20261027_013934.json",
@@ -1016,6 +1023,6 @@
  "summary": {
   "A": "17/18 позиций без изменений хэшей",
   "B": "13/13 позиций на месте; вендор — соответствует",
-  "C": "55/55 артефактов на месте"
+  "C": "56/56 артефактов на месте"
  }
 }

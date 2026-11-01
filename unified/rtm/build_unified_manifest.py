@@ -121,7 +121,8 @@ def section_c() -> dict:
                  "installer/run_unified.pyw", "installer/stop_unified.py",
                  "installer/test_launcher_contract.py", "installer/README.md",
                  "docs/02_REPO_ANALYSIS_2026-10-26.md", "docs/03_IP_AUDIT_LETTER_DRAFT.md",
-                 "docs/04_LINE_A_CHANGES.md")]
+                 "docs/04_LINE_A_CHANGES.md",
+                 "docs/05_BIBLIOGRAPHY.md")]
     entries += [file_entry(os.path.join("unified", "bridge", "tests", f), REPO) for f in
                 sorted(os.listdir(os.path.join(UNIFIED, "bridge", "tests")))
                 if f.startswith("test_") and f.endswith(".py")]
