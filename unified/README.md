@@ -104,7 +104,7 @@ cd ../bridge && python3 scenario_export.py --platform-url http://127.0.0.1:8470 
 
 | Проверка | Результат |
 |---|---|
-| Линия A: 155 юнит-тестов | ✅ 155/155 (7 с) |
+| Линия A: 157 юнит-тестов | ✅ 157/157 (7 с) |
 | Линия B: 125 тестов + conformance 16/16 + selfcheck 21/21 | ✅ (sha256 вендора совпал) |
 | Линия B: `npm run smoke` после фикса UNIF-09 | ✅ planner + api целиком |
 | Линия B: bench quick (10⁴ узлов, burst 40×2000) | ✅ PASS, 61 с |

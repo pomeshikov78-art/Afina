@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, name TEXT, crs TEXT, cr
   created_by TEXT, baseline TEXT);
 CREATE TABLE IF NOT EXISTS objects(id TEXT PRIMARY KEY, project TEXT, class TEXT, name TEXT,
   x REAL, y REAL, z REAL, attrs TEXT, ts_code TEXT DEFAULT 'TS-0', dat_status TEXT DEFAULT 'Не заполнено',
-  source TEXT, recorded_at REAL, created_by TEXT);
+  source TEXT, recorded_at REAL, created_by TEXT, version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS tech_states(id INTEGER PRIMARY KEY AUTOINCREMENT, object_id TEXT,
   ts_code TEXT, basis TEXT, responsible TEXT, recorded_at REAL);
 CREATE TABLE IF NOT EXISTS calcs(run_id TEXT PRIMARY KEY, function TEXT, model TEXT, mode TEXT,
@@ -132,6 +132,11 @@ class Store:
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(SCHEMA)
+        # R-06: миграция существующей БД — version для оптимистической блокировки.
+        # CREATE TABLE IF NOT EXISTS не добавляет колонку в старую таблицу.
+        obj_cols = {r["name"] for r in self.db.execute("PRAGMA table_info(objects)").fetchall()}
+        if "version" not in obj_cols:
+            self.db.execute("ALTER TABLE objects ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
         self.db.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('schema',?)", (SCHEMA_VERSION,))
         if not self._meta("secret"):
             self._set_meta("secret", secrets.token_hex(32))
@@ -153,6 +158,13 @@ class Store:
             cur = self.db.execute(sql, args)
             self.db.commit()
             return cur.lastrowid
+
+    def xrow(self, sql, args=()) -> int:
+        """Выполнить UPDATE/DELETE и вернуть rowcount (для optimistic lock)."""
+        with self._lock:
+            cur = self.db.execute(sql, args)
+            self.db.commit()
+            return cur.rowcount
 
     _HISTORY_TABLES = {"objects": ("id",), "zam": ("id",), "vt_tests": ("id",)}
 

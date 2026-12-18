@@ -569,7 +569,7 @@ window.addEventListener('resize',resizeCv);
 async function placeBS(ev){
   const r=cv.getBoundingClientRect();
   const x=(ev.clientX-r.left)/r.width*W_M,y=(ev.clientY-r.top)/r.height*H_M;
-  const id='BS-'+(stations.length+1);
+  const id='BS-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6);
   try{
     await api('POST','/locks',{object_id:id});
     await api('POST','/objects',{id,class:'COM',name:'БС '+id,x:Math.round(x),y:Math.round(y),

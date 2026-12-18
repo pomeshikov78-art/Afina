@@ -3,7 +3,7 @@
 Версионирование: /api/v1/... Идемпотентность: PUT/POST с client_id не создаёт дубликатов
 (INT-002). Все действия — через RBAC и аудит. Тяжёлые расчёты — через очередь (ARC-003).
 """
-import hashlib, json, math, os, re, secrets, sys, time, threading
+import hashlib, json, math, os, re, secrets, sqlite3, sys, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.parse
 from urllib.parse import urlparse, parse_qs, unquote
@@ -220,6 +220,7 @@ class AfinaApp:
         add("GET", "/session", self.r_session)
         add("POST", "/logout", self.r_logout)
         add("GET", "/objects", self.r_objects_list)
+        add("GET", "/objects/([^/]+)/history", self.r_object_history)
         add("POST", "/objects", self.r_object_create, op="edit_models_cond")
         add("POST", "/locks", self.r_lock, op="edit_models_cond")
         add("DELETE", "/locks", self.r_unlock, op="edit_models_cond")
@@ -388,6 +389,20 @@ class AfinaApp:
         rows = s.app.store.q("SELECT * FROM objects ORDER BY id")
         return 200, {"objects": [s.app.store.sanitize_for_export(r) for r in rows]}
 
+    def r_object_history(self, s, body, oid=None):
+        """R-06: история версий объекта — кто/когда/что изменил."""
+        rows = s.app.store.q("SELECT * FROM history WHERE entity='objects' AND entity_id=? ORDER BY id",
+                             (oid,))
+        out = []
+        for r in rows:
+            try:
+                payload = json.loads(r.get("payload") or "{}")
+            except (TypeError, ValueError):
+                payload = {}
+            out.append({"at": r.get("at"), "action": r.get("action"), "actor": r.get("actor"),
+                        "version": payload.get("version"), "payload": payload})
+        return 200, {"object_id": oid, "count": len(out), "history": out}
+
     def r_object_create(self, s, body):
         oid = body.get("id") or ("OBJ-" + str(int(time.time() * 1000) % 10 ** 8))
         # идемпотентность INT-002: client_id
@@ -398,16 +413,59 @@ class AfinaApp:
         lk = s.app.store.q("SELECT * FROM locks WHERE object_id=?", (oid,))
         if lk and lk[0]["user_login"] != s.user["login"]:
             return 409, {"error": f"объект заблокирован: {lk[0]['user_login']} (совместная сессия)"}
-        s.app.store.record_history("objects", oid, "overwrite", s.user["login"])
-        s.app.store.x("""INSERT OR REPLACE INTO objects(id,project,class,name,x,y,z,attrs,ts_code,dat_status,source,recorded_at,created_by)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                  (oid, body.get("project", "P-1"), body.get("class", "COM"), body.get("name", oid),
-                   body.get("x", 0), body.get("y", 0), body.get("z", 0),
-                   json.dumps(body.get("attrs", {}), ensure_ascii=False),
-                   body.get("ts_code", "TS-0"), body.get("dat_status", "Введено"),
-                   body.get("source", s.user["login"]), time.time(), s.user["login"]))
-        s.app.store.audit(s.user["login"], s.user["role"], "создание объекта", oid)
-        out = {"id": oid, "ok": True}
+        # R-06: оптимистическая блокировка. Существующий объект не перезаписывается
+        # молча: нужен явный version (тело или If-Match), иначе 409.
+        old = s.app.store.q("SELECT * FROM objects WHERE id=?", (oid,))
+        current_version = int(old[0]["version"] or 1) if old else 0
+        project = body.get("project", "P-1")
+        klass = body.get("class", "COM")
+        name = body.get("name", oid)
+        x = body.get("x", 0)
+        y = body.get("y", 0)
+        z = body.get("z", 0)
+        attrs = json.dumps(body.get("attrs", {}), ensure_ascii=False)
+        ts_code = body.get("ts_code", "TS-0")
+        dat_status = body.get("dat_status", "Введено")
+        source = body.get("source", s.user["login"])
+        if old:
+            raw_ver = body.get("version", s.headers.get("If-Match"))
+            if raw_ver is None:
+                return 409, {"error": "объект уже существует; укажите version для явного обновления",
+                             "current_version": current_version, "id": oid}
+            try:
+                expected = int(str(raw_ver).strip('"'))
+            except (TypeError, ValueError):
+                return 400, {"error": "version должна быть целым числом"}
+            if expected != current_version:
+                return 409, {"error": "конфликт версий: объект изменён другим пользователем",
+                             "current_version": current_version, "expected_version": expected, "id": oid}
+            s.app.store.record_history("objects", oid, "update", s.user["login"])
+            # Атомарная проверка версии: два конкурентных обновления не могут
+            # оба получить 200; проигравший видит актуальную версию и 409.
+            changed = s.app.store.xrow(
+                """UPDATE objects SET project=?,class=?,name=?,x=?,y=?,z=?,attrs=?,ts_code=?,
+                     dat_status=?,source=?,recorded_at=?,version=version+1
+                   WHERE id=? AND version=?""",
+                (project, klass, name, x, y, z, attrs, ts_code, dat_status, source,
+                 time.time(), oid, expected))
+            if not changed:
+                now = s.app.store.q("SELECT version FROM objects WHERE id=?", (oid,))
+                return 409, {"error": "конфликт версий: объект изменён конкурентно",
+                             "current_version": int(now[0]["version"]) if now else None, "id": oid}
+            new_version = expected + 1
+        else:
+            new_version = 1
+            try:
+                s.app.store.x("""INSERT INTO objects(id,project,class,name,x,y,z,attrs,ts_code,dat_status,
+                                     source,recorded_at,created_by,version)
+                                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                              (oid, project, klass, name, x, y, z, attrs, ts_code, dat_status,
+                               source, time.time(), s.user["login"], new_version))
+            except sqlite3.IntegrityError:
+                return 409, {"error": "объект уже создан конкурентно; повторите с version", "id": oid}
+        s.app.store.audit(s.user["login"], s.user["role"],
+                          "обновление объекта" if old else "создание объекта", oid)
+        out = {"id": oid, "ok": True, "version": new_version, "updated": bool(old)}
         if cid: s.app._idempotency[cid] = out
         return 200, out
 

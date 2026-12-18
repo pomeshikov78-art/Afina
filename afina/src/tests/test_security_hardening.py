@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -209,6 +210,56 @@ class SecurityHardeningE2E(unittest.TestCase):
             self.assertIn("frame-ancestors 'self'", csp)
             self.assertEqual(r.headers.get("X-Frame-Options"), "SAMEORIGIN")
 
+    def test_07_object_versioning_and_history(self):
+        """R-06: существующий объект не перезаписывается без version; история хранит старую версию."""
+        if not self.app.store.q("SELECT id FROM users WHERE login='admin'"):
+            call("POST", "/register", {"login": "admin", "password": "s3cr3t!",
+                                       "role": "Администратор системы"}, expect=200)
+        admin = call("POST", "/login", {"login": "admin", "password": "s3cr3t!"},
+                     expect=200)[1]["token"]
+        if not self.app.store.q("SELECT id FROM users WHERE login='ver'"):
+            call("POST", "/register", {"login": "ver", "password": "v1",
+                                       "role": "Инженер-расчётчик"}, token=admin, expect=200)
+        token = call("POST", "/login", {"login": "ver", "password": "v1"}, expect=200)[1]["token"]
+
+        r1 = call("POST", "/objects", {"id": "OBJ-V1", "class": "COM", "name": "old",
+                                       "x": 1, "y": 2}, token=token, expect=200)[1]
+        self.assertEqual(r1["version"], 1)
+        self.assertFalse(r1["updated"])
+        # без version — отказ, а не молчаливая перезапись
+        code, res = call("POST", "/objects", {"id": "OBJ-V1", "name": "silent"}, token=token)
+        self.assertEqual(code, 409)
+        self.assertEqual(res["current_version"], 1)
+        # явное обновление с ожидаемой версией
+        r2 = call("POST", "/objects", {"id": "OBJ-V1", "name": "new", "x": 9, "y": 8,
+                                       "version": 1}, token=token, expect=200)[1]
+        self.assertEqual(r2["version"], 2)
+        self.assertTrue(r2["updated"])
+        # устаревшая версия — 409
+        code, res = call("POST", "/objects", {"id": "OBJ-V1", "name": "stale",
+                                              "version": 1}, token=token)
+        self.assertEqual(code, 409)
+        self.assertEqual(res["current_version"], 2)
+        # два конкурентных обновления с одной версией — ровно один 200 и один 409
+        results = []
+
+        def updater(name):
+            results.append(call("POST", "/objects", {"id": "OBJ-V1", "name": name,
+                                                     "version": 2}, token=token)[0])
+
+        threads = [threading.Thread(target=updater, args=(n,)) for n in ("race-a", "race-b")]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+        self.assertEqual(sorted(results), [200, 409])
+        hist = call("GET", "/objects/OBJ-V1/history", token=token, expect=200)[1]
+        self.assertGreaterEqual(hist["count"], 1)
+        old = hist["history"][0]
+        self.assertEqual(old["action"], "update")
+        self.assertEqual(old["payload"]["name"], "old")
+        self.assertEqual(old["payload"]["version"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -239,6 +290,27 @@ class QueuePersistenceRace(unittest.TestCase):
             self.assertEqual(errors, [])
             data = json.load(open(os.path.join(td, "queue.json"), encoding="utf-8"))
             self.assertEqual(len(data["jobs"]), 1)
+
+
+class ObjectVersionMigration(unittest.TestCase):
+    """R-06: старая БД без version мигрирует без потери строк."""
+
+    def test_old_objects_table_gets_version_default(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "old.db")
+            db = sqlite3.connect(path)
+            db.executescript("""
+                CREATE TABLE objects(id TEXT PRIMARY KEY, project TEXT, class TEXT, name TEXT,
+                  x REAL, y REAL, z REAL, attrs TEXT, ts_code TEXT, dat_status TEXT,
+                  source TEXT, recorded_at REAL, created_by TEXT);
+                INSERT INTO objects(id,name) VALUES('OLD-1','legacy');
+            """)
+            db.commit(); db.close()
+            from afina.server.core import Store
+            st = Store(path)
+            row = st.q("SELECT * FROM objects WHERE id='OLD-1'")[0]
+            self.assertEqual(row["version"], 1)
+            self.assertEqual(row["name"], "legacy")
 
 
 class HistoryVersioning(unittest.TestCase):
