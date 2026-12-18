@@ -207,9 +207,16 @@ curl -s -H "Authorization: Bearer $KEY" \
 jq 'select(.inputSha256=="9f2c…")' var/audit.ndjson
 ```
 
-Журнал — append-only NDJSON: пригоден для `filebeat`/`vector`/`fluentbit`,
-ротация — средствами ОС или sidecar. При отказе диска расчёты не
-останавливаются, растёт счётчик `writeErrors` (виден в `GET /api/v1/audit → stats`).
+`/audit/verify` проверяет `prev_hash`/`hash` по архивам `.N…1` и current.
+`ok:false` → разобрать `broken_at:{file,line,reason}` и остановить приём
+результатов до выяснения; `legacy` — записи старых версий, они не входят в
+цепочку. Ротация — встроенная (`ENG6_AUDIT_MAX_BYTES`/`ENG6_AUDIT_MAX_FILES`),
+цепочка между файлами сохраняется; для WORM дополнительно отправляйте
+`audit.ndjson*` во внешнее хранилище с Object Lock. При отказе диска расчёты
+не останавливаются, растут `writeErrors` (`GET /api/v1/audit → stats`,
+`eng6_audit_write_errors`) и срабатывает алерт `Eng6AuditWriteErrors`.
+Runbook: проверить `df -h`, права на `var/`, свободное место; после
+устранения — перезапуск и `audit/verify`.
 
 ## 7. Регламентные операции
 

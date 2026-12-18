@@ -103,3 +103,20 @@ groups:
         annotations:
           summary: "Поток некорректных запросов (422)"
           description: "Вероятна ошибка интеграции на стороне ERP/CRM или попытка фаззинга."
+
+      # ── аудит (R-08) ───────────────────────────────────────────────────
+      - alert: Eng6AuditWriteErrors
+        expr: eng6_audit_write_errors > 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "ENG6 не может писать журнал аудита"
+          description: "writeErrors={{ $value }}. Проверьте диск/права на var/audit.ndjson; до устранения расчёты выполняются без аудита."
+
+      - alert: Eng6AuditDisabled
+        expr: eng6_audit_enabled == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Журнал аудита ENG6 отключён"
+          description: "ENG6_AUDIT_ENABLED=false в production недопустим для контура Военпреда."

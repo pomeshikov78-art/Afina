@@ -7,6 +7,7 @@
  */
 import os from 'node:os';
 import { config } from './config.mjs';
+import { auditStats } from './audit.mjs';
 
 const HELP = {};
 const TYPE = {};
@@ -168,6 +169,9 @@ export const M = {
   memoryHeap: new Gauge('eng6_process_memory_heap_bytes', 'Heap Used, байт'),
   uptimeSeconds: new Gauge('eng6_process_uptime_seconds', 'Аптайм процесса, с'),
   tasksByState: new Gauge('eng6_tasks_by_state', 'Задачи по состояниям хранилища'),
+  auditWriteErrors: new Gauge('eng6_audit_write_errors', 'Ошибки записи журнала аудита (накопительно)'),
+  auditWrittenBytes: new Gauge('eng6_audit_written_bytes', 'Размер текущего файла аудита, байт'),
+  auditEnabled: new Gauge('eng6_audit_enabled', 'Журнал аудита включён (1/0)'),
   coreInfo: new Gauge('eng6_core_info', 'Информация о версии ядра (метка), значение всегда 1'),
 };
 
@@ -179,6 +183,10 @@ export function render() {
   M.memoryRss.set({}, mu.rss);
   M.memoryHeap.set({}, mu.heapUsed);
   M.uptimeSeconds.set({}, Math.round((Date.now() - started) / 1000));
+  const audit = auditStats();
+  M.auditWriteErrors.set({}, audit.writeErrors);
+  M.auditWrittenBytes.set({}, audit.writtenBytes);
+  M.auditEnabled.set({}, audit.enabled ? 1 : 0);
   const lines = [];
   lines.push('# HELP eng6_build_info Сборка сервиса');
   lines.push('# TYPE eng6_build_info gauge');

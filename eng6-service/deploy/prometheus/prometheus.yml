@@ -11,6 +11,7 @@
 #   eng6_ratelimited_total       — срабатывания ограничителя частоты
 #   eng6_process_memory_rss_bytes— память процесса
 #   eng6_plan_graph_nodes/_links — распределение размеров графов
+#   eng6_audit_write_errors/_written_bytes/_enabled — состояние журнала аудита (R-08)
 # ═══════════════════════════════════════════════════════════════════════════
 global:
   scrape_interval: 10s
