@@ -18,3 +18,8 @@ eng6-service/var/audit-smoke.ndjson
 # Если PAT не имеет scope workflow, push нужно выполнить токеном с этим scope.
 unified/installer/build/
 unified/installer/dist/
+
+# coverage.py (R-09)
+.coverage
+.coverage.*
+htmlcov/

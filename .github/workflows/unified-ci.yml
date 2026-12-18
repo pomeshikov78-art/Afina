@@ -39,9 +39,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.11'}
-      - name: Юнит-набор G1–G5
+      - name: Coverage (порог 75%, линии пакета afina)
+        run: python -m pip install --disable-pip-version-check coverage==7.18.0
+      - name: Юнит-набор G1–G5 + coverage gate
         working-directory: afina/src
-        run: python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tail -5
+        run: |
+          set -o pipefail
+          python -m coverage run --source=afina --concurrency=thread -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tail -5
+          python -m coverage report --fail-under=75
 
   line-b-node:
     name: Линия B · ENG6-PLAN (Node 20, 132+ теста + conformance + selfcheck + smoke)
