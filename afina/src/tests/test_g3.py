@@ -175,8 +175,11 @@ class TestNtf(unittest.TestCase):
         self.assertEqual(res["escalated"], [])  # свежее — не эскалируется
         st.x("UPDATE notifications SET created=created-7200 WHERE id=?", (nid,))  # 2 часа назад
         res = ns.escalation_scan(now=time.time())
-        self.assertEqual(len(res["escalated"]), 1)
-        self.assertEqual(res["escalated"][0]["to"], "дежурный")
+        # NTF-003: два правила — сначала дежурный (15 мин), затем руководитель (60 мин).
+        self.assertEqual([x["to"] for x in res["escalated"]], ["дежурный", "руководитель"])
+        self.assertEqual(res["escalated"][-1]["level"], 2)
+        row = st.q("SELECT escalated FROM notifications WHERE id=?", (nid,))[0]
+        self.assertEqual(row["escalated"], 2)
         aud = st.q("SELECT action FROM audit WHERE class='sec' ORDER BY id DESC LIMIT 5")
         self.assertTrue(any("эскалация" in a["action"] for a in aud))
 

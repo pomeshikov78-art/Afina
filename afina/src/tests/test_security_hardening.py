@@ -67,7 +67,7 @@ class SecurityHardeningE2E(unittest.TestCase):
         z = call("POST", "/zam", {"title": "Проверить XSS"}, token=dt, expect=200)[1]
         call("POST", f"/zam/{z['id']}/advance", {"to": "Проверено"}, token=au, expect=403)
         call("POST", "/telemetry", {"object_id": "OBJ-X", "metric": "rssi", "value": 1}, token=au, expect=403)
-        call("POST", f"/zam/{z['id']}/advance", {"to": "Проверено"}, token=dt, expect=200)
+        call("POST", f"/zam/{z['id']}/advance", {"to": "Устранено"}, token=dt, expect=200)
 
         # Logout действительно отзывает сессию.
         call("POST", "/logout", {}, token=dt, expect=200)

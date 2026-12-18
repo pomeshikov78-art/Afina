@@ -8,9 +8,10 @@
 import json, time
 from typing import Dict, List, Optional
 
+from afina.statuses import CHANGE_STATES
+
 VERSION = "1.0.0"
 
-CHANGE_STATES = ["Предложено", "Внесено", "Проверено", "Утверждено"]
 
 
 class DependencyGraph:

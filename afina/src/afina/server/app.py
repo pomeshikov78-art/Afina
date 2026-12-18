@@ -15,6 +15,8 @@ from afina.eng6 import rf, models
 from afina.eng6.passport import Passport
 from afina.eng6.runner import CalcQueue
 from afina.ai import rag as ai_rag
+from afina.statuses import (ZAM_STATES, NOTIFICATION_STATES, CHANGE_STATES,
+                            next_state)
 
 API = "/api/v1"
 VERSION = "1.0.0"
@@ -640,11 +642,12 @@ class AfinaApp:
         return 200, {"notifications": s.app.store.q("SELECT * FROM notifications ORDER BY id DESC LIMIT 200")}
 
     def r_ntf_advance(self, s, body, nid=None):
-        LC = ["Создано", "В очереди", "Доставлено", "Просмотрено", "Подтверждено", "Исполнено", "Закрыто"]
         rows = s.app.store.q("SELECT * FROM notifications WHERE id=?", (int(nid),))
         if not rows: return 404, {"error": "нет такого уведомления"}
         cur = rows[0]["status"]
-        nxt = LC[min(LC.index(cur) + 1, len(LC) - 1)] if cur in LC else "Просмотрено"
+        nxt, err = next_state(NOTIFICATION_STATES, cur)
+        if err:
+            return 409, {"error": err}
         s.app.store.x("UPDATE notifications SET status=? WHERE id=?", (nxt, int(nid)))
         s.app.store.audit(s.user["login"], s.user["role"], f"уведомление #{nid} → {nxt}", "NTF")
         return 200, {"id": int(nid), "status": nxt, "note": "доставка ≠ просмотр ≠ исполнение; уведомление не подтверждает изменение данных"}
@@ -654,32 +657,36 @@ class AfinaApp:
 
     def r_zam_create(self, s, body):
         zid = body.get("id") or ("ЗАМ-" + str(int(time.time()) % 100000))
+        crit = body.get("crit", "Минорный")
         s.app.store.record_history("zam", zid, "overwrite", s.user["login"])
         s.app.store.x("INSERT OR REPLACE INTO zam(id,title,crit,org,req,status,basis,own_user,created) VALUES(?,?,?,?,?,?,?,?,?)",
-                  (zid, body.get("title", ""), body.get("crit", "Минорный"), body.get("org", ""),
-                   body.get("req", ""), "Предложено", body.get("basis", ""), s.user["login"], time.time()))
+                  (zid, body.get("title", ""), crit, body.get("org", ""),
+                   body.get("req", ""), ZAM_STATES[0], body.get("basis", ""), s.user["login"], time.time()))
+        # Критическое замечание обязано попасть в правила эскалации NTF-003,
+        # иначе «критическое» уведомление эскалируется, а замечание — нет.
+        kind = "критическое" if crit == "Критический" else "замечание"
         s.app.store.x("INSERT INTO notifications(kind,title,body,created) VALUES(?,?,?,?)",
-                  ("замечание", f"Новое замечание {zid}", body.get("title", ""), time.time()))
+                  (kind, f"Новое замечание {zid}", body.get("title", ""), time.time()))
         s.app.store.audit(s.user["login"], s.user["role"], "создание замечания", zid)
         return 200, {"id": zid, "status": "Предложено"}
 
     def r_zam_advance(self, s, body, zid=None):
-        CH = ["Предложено", "Устранено", "Проверено", "Согласовано", "Закрыто"]
         rows = s.app.store.q("SELECT * FROM zam WHERE id=?", (zid,))
         if not rows: return 404, {"error": "замечание не найдено"}
         z = rows[0]
         requested = body.get("to")
-        if requested is not None and requested not in CH:
-            return 400, {"error": f"недопустимый статус «{requested}»; разрешены: {CH}"}
-        nxt = requested or (CH[min(CH.index(z["status"]) + 1, len(CH) - 1)] if z["status"] in CH else "Устранено")
-        # Maker–Checker (SEC-005): согласование — только утверждающий и не автор
-        if nxt == "Согласовано":
+        # Maker–Checker (SEC-005): сначала роль/автор, затем переход,
+        # чтобы аудитор получал 403, а не 400 о перескоке.
+        if requested == "Согласовано":
             if s.user["role"] != "Уполномоченный утверждающий":
                 s.app.store.audit(s.user["login"], s.user["role"], "ОТКАЗ согласования замечания (роль)", zid, "sec", "SEC-005")
                 return 403, {"error": "согласование доступно только роли «Уполномоченный утверждающий» (SEC-005); событие залогировано"}
             if z["own_user"] == s.user["login"]:
                 s.app.store.audit(s.user["login"], s.user["role"], "ОТКАЗ согласования (автор устранения)", zid, "sec", "Maker–Checker")
                 return 403, {"error": "нельзя согласовать замечание, которое вы создали/устраняли (Maker–Checker)"}
+        nxt, err = next_state(ZAM_STATES, z["status"], requested)
+        if err:
+            return 400, {"error": err}
         if nxt == "Закрыто" and not body.get("basis"):
             return 400, {"error": "закрытие требует основания (§4.8.6)"}
         s.app.store.x("UPDATE zam SET status=?, basis=? WHERE id=?", (nxt, body.get("basis", z["basis"]), zid))
@@ -851,7 +858,7 @@ class AfinaApp:
         return 200, {"changes": rows}
 
     def r_change_create(self, s, body):
-        from afina.cfg import build_graph_from_store, CHANGE_STATES
+        from afina.cfg import build_graph_from_store
         cid = f"CR-{int(time.time()*1000)%1000000}"
         g = build_graph_from_store(s.app.store)
         target = body.get("target", "-")
@@ -865,14 +872,14 @@ class AfinaApp:
                      "rule": "предварительный анализ влияния ДО утверждения (CFG-002); ключевые изменения не применяются без расчёта влияния"}
 
     def r_change_advance(self, s, body, cid=None):
-        from afina.cfg import CHANGE_STATES
         cid = urllib.parse.unquote(cid)
         rows = s.app.store.q("SELECT * FROM changes WHERE id=?", (cid,))
         if not rows:
             return 404, {"error": "изменение не найдено"}
         cr = rows[0]
-        i = CHANGE_STATES.index(cr["status"]) if cr["status"] in CHANGE_STATES else 0
-        nxt = CHANGE_STATES[min(i + 1, len(CHANGE_STATES) - 1)]
+        nxt, err = next_state(CHANGE_STATES, cr["status"])
+        if err:
+            return 409, {"error": err}
         if nxt == "Утверждено" and (s.user["role"] != "Уполномоченный утверждающий" or s.user["login"] == cr["author"]):
             s.app.store.audit(s.user["login"], s.user["role"], f"ОТКАЗ утверждения изменения {cid}", cid, "sec", "SEC-005 Maker–Checker")
             return 403, {"error": "утверждает только Уполномоченный утверждающий и не автор изменения (SEC-005)"}

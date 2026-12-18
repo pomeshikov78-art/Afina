@@ -13,9 +13,10 @@ import json
 import time
 from typing import Dict, List, Optional
 
+from afina.statuses import VT_STAGE_STATES as STAGE_STATUS
+
 VERSION = "1.0.0"
 
-STAGE_STATUS = ["Открыт", "Материалы готовы", "Закрыт решением комиссии"]
 FACTORS = ["Температура", "Влажность", "Пыль", "Влага", "Вибрация", "Удар",
            "ЭМС", "Питание", "Охлаждение", "Хранение"]
 REACTIONS = {
@@ -167,11 +168,17 @@ class VTService:
         rows = self.store.q("SELECT * FROM vt_tests WHERE id=?", (tid,))
         if not rows:
             return {"status": "error", "error": "испытание не найдено"}
-        if rows[0]["bench_id"]:
-            b = self.store.q("SELECT * FROM vt_benches WHERE id=?", (rows[0]["bench_id"],))
-            w = self.bench_status(b[0])["warning"] if b else None
-            if w:
-                return {"status": "refused", "error": f"согласование отклонено: {w}"}
+        bench_id = rows[0]["bench_id"]
+        if not bench_id:
+            return {"status": "refused",
+                    "error": "согласование отклонено: не указан стенд/СИ — привязка к прибору обязательна (§4.8.4)"}
+        b = self.store.q("SELECT * FROM vt_benches WHERE id=?", (bench_id,))
+        if not b:
+            return {"status": "refused",
+                    "error": f"согласование отклонено: стенд «{bench_id}» не зарегистрирован в реестре (§4.8.4)"}
+        w = self.bench_status(b[0])["warning"]
+        if w:
+            return {"status": "refused", "error": f"согласование отклонено: {w}"}
         self.store.x("UPDATE vt_tests SET approval=? WHERE id=?", (f"Согласовано: {by} · {basis}", tid))
         return {"status": "approved", "id": tid, "by": by}
 

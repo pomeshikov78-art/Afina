@@ -127,7 +127,14 @@ class ServerE2E(unittest.TestCase):
         # верификатор тоже не может (роль)
         code, _ = call("POST", f"/zam/{zid}/advance", {"to": "Согласовано"}, token=self.vt)
         self.assertEqual(code, 403)
-        # утверждающий — может
+        # даже утверждающий не перескакивает обязательные шаги
+        code, res = call("POST", f"/zam/{zid}/advance", {"to": "Согласовано"}, token=at)
+        self.assertEqual(code, 400)
+        self.assertIn("следующий шаг", res["error"])
+        # критическое замечание попадает в правила эскалации NTF-003
+        ntf = call("GET", "/notifications", token=at, expect=200)[1]["notifications"]
+        self.assertTrue(any(n["kind"] == "критическое" and zid in n["title"] for n in ntf))
+        # далее — только последовательные переходы
         call("POST", f"/zam/{zid}/advance", {"to": "Устранено"}, token=self.dt, expect=200)
         call("POST", f"/zam/{zid}/advance", {"to": "Проверено"}, token=self.vt, expect=200)
         call("POST", f"/zam/{zid}/advance", {"to": "Согласовано"}, token=at, expect=200)

@@ -323,6 +323,11 @@ class TestVTUnit(unittest.TestCase):
         self.assertIn("недопустимы", reg["metrology_warning"])
         ap = vt.approve_test("И-1", "верификатор", "основание")
         self.assertEqual(ap["status"], "refused")
+        # R-07: без стенда и с незарегистрированным стендом согласование запрещено
+        vt.register_test({"id": "И-1Б", "object_id": "OBJ-1", "basis": "RF-03"}, "инженер")
+        self.assertEqual(vt.approve_test("И-1Б", "верификатор", "основание")["status"], "refused")
+        vt.register_test({"id": "И-1В", "object_id": "OBJ-1", "bench_id": "СТ-НЕТ", "basis": "RF-03"}, "инженер")
+        self.assertEqual(vt.approve_test("И-1В", "верификатор", "основание")["status"], "refused")
         # действующая поверка — согласование проходит
         st.x("INSERT INTO vt_benches VALUES('СТ-2','Измеритель Y','СИ','паспорт 124',?, 'зарегистрирован',?)",
              (time.time() + 30 * 86400, time.time()))
@@ -761,10 +766,14 @@ class TestG4E2E(unittest.TestCase):
         # запрещённое основание
         rj = call("POST", "/game/award", {"event": "objects_count"}, token=self.et, expect=200)[1]
         self.assertEqual(rj["status"], "rejected")
-        # проверяемый результат: закрываем замечание с основанием → баллы
+        # проверяемый результат: закрываем замечание с основанием → баллы.
+        # R-07: статусы не перескакиваются — устранение, проверка, согласование, закрытие.
         call("POST", "/zam", {"id": "ЗАМ-G4", "title": "дефект топологии", "crit": "Минорный"}, token=self.et, expect=200)
+        call("POST", "/zam/ЗАМ-G4/advance", {"to": "Устранено"}, token=self.et, expect=200)
+        call("POST", "/zam/ЗАМ-G4/advance", {"to": "Проверено"}, token=self.vt, expect=200)
+        call("POST", "/zam/ЗАМ-G4/advance", {"to": "Согласовано"}, token=self.ap, expect=200)
         call("POST", "/zam/ЗАМ-G4/advance", {"to": "Закрыто", "basis": "устранено, повторная проверка выполнена"},
-             token=self.et, expect=200)
+             token=self.ap, expect=200)
         aw = call("POST", "/game/award", {"event": "zam_closed_verified", "ref": "ЗАМ-G4"}, token=self.et, expect=200)[1]
         self.assertEqual(aw["status"], "awarded")
         aw2 = call("POST", "/game/award", {"event": "zam_closed_verified", "ref": "ЗАМ-G4"}, token=self.et, expect=200)[1]
