@@ -164,6 +164,16 @@ class ServerE2E(unittest.TestCase):
         actions = " ".join(a["action"] for a in aud)
         self.assertIn("ОТКАЗ RBAC", actions)
         self.assertIn("неуспешный вход", actions)
+        # R-08: пагинация и воспроизводимый экспорт снимка аудита
+        page = call("GET", "/audit?limit=2&offset=1", token=self.vt, expect=200)[1]
+        self.assertLessEqual(len(page["audit"]), 2)
+        self.assertEqual(page["offset"], 1)
+        self.assertGreater(page["total"], 0)
+        exp = call("GET", "/audit/export", token=self.vt, expect=200)[1]
+        self.assertGreater(exp["count"], 0)
+        self.assertEqual(len(exp["sha256"]), 64)
+        self.assertIn("hash", exp["audit"][0])
+        self.assertIn("prev_hash", exp["audit"][0])
 
     def test_10_locks_multiuser(self):
         at = call("POST", "/login", {"login": "admin", "password": "s3cr3t!"}, expect=200)[1]["token"]

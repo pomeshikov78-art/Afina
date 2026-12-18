@@ -266,6 +266,7 @@ class AfinaApp:
         add("POST", "/telemetry", self.r_telemetry, op="telemetry_write")
         add("GET", "/audit", self.r_audit, op="audit_read")
         add("GET", "/audit/verify", self.r_audit_verify, op="audit_read")
+        add("GET", "/audit/export", self.r_audit_export, op="audit_read")
         add("GET", "/export/objects", self.r_export_objects, op="export_limited")
         add("POST", "/baselines", self.r_baseline_fix, op="baseline_fix")
         add("GET", "/baselines", self.r_baseline_list)
@@ -754,11 +755,31 @@ class AfinaApp:
     def r_audit(self, s, body):
         try:
             lim = int(s.query.get("limit", ["100"])[0])
+            off = int(s.query.get("offset", ["0"])[0])
         except (TypeError, ValueError):
-            return 400, {"error": "limit должен быть целым числом"}
+            return 400, {"error": "limit/offset должны быть целыми числами"}
         if not 1 <= lim <= 1000:
             return 400, {"error": "limit вне диапазона 1…1000"}
-        return 200, {"audit": s.app.store.q("SELECT ts,user_login,role,action,object,class,result FROM audit ORDER BY id DESC LIMIT ?", (lim,))}
+        if off < 0:
+            return 400, {"error": "offset не может быть отрицательным"}
+        rows = s.app.store.q("SELECT id,ts,user_login,role,action,object,class,result,prev_hash,hash "
+                             "FROM audit ORDER BY id DESC LIMIT ? OFFSET ?", (lim, off))
+        total = s.app.store.q("SELECT COUNT(*) AS c FROM audit")[0]["c"]
+        return 200, {"audit": rows, "limit": lim, "offset": off, "total": total,
+                     "next_offset": off + len(rows) if off + len(rows) < total else None}
+
+    def r_audit_export(self, s, body):
+        """R-08: воспроизводимый экспорт аудита с sha256 снимка (не WORM-якорь)."""
+        rows = s.app.store.q("SELECT id,ts,user_login,role,action,object,class,result,prev_hash,hash "
+                             "FROM audit ORDER BY id")
+        rows = [dict(r) for r in rows]
+        payload = json.dumps({"count": len(rows), "audit": rows}, ensure_ascii=False,
+                             sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        s.app.store.audit(s.user["login"], s.user["role"], "экспорт аудита",
+                          f"{len(rows)} записей", "sec", f"sha256={digest}")
+        return 200, {"exported_at": time.time(), "count": len(rows), "sha256": digest,
+                     "audit": rows, "note": "снимок для сверки; внешний WORM-якорь не заменяет"}
 
     def r_audit_verify(self, s, body):
         return 200, s.app.store.audit_verify()
