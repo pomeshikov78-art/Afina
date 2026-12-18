@@ -1,5 +1,5 @@
 """Сквозные тесты сервера (SEC-001/003/005, INT-001/002, ENG-001, ARC-003, DGT-002)."""
-import json, os, sys, tempfile, threading, time, unittest, urllib.request, urllib.error, urllib.parse
+import hashlib, json, os, sys, tempfile, threading, time, unittest, urllib.request, urllib.error, urllib.parse
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -172,6 +172,9 @@ class ServerE2E(unittest.TestCase):
         exp = call("GET", "/audit/export", token=self.vt, expect=200)[1]
         self.assertGreater(exp["count"], 0)
         self.assertEqual(len(exp["sha256"]), 64)
+        blob = json.dumps({"count": exp["count"], "audit": exp["audit"]},
+                          ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        self.assertEqual(hashlib.sha256(blob).hexdigest(), exp["sha256"])
         self.assertIn("hash", exp["audit"][0])
         self.assertIn("prev_hash", exp["audit"][0])
 
