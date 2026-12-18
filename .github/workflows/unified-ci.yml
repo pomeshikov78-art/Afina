@@ -64,7 +64,7 @@ jobs:
         with: {python-version: '3.11'}
       - uses: actions/setup-node@v4
         with: {node-version: '20'}
-      - name: тесты моста (91: маппинг + бэкенды + БД + аудит + live-сервис + очередь)
+      - name: "тесты моста (91: маппинг + бэкенды + БД + аудит + live-сервис + очередь)"
         working-directory: unified/bridge
         run: python -m unittest discover -s tests -p "test_*.py" -v
       - name: Кросс-верификация ARC-002 (XVER, RAW→ALIGNED)
@@ -96,14 +96,14 @@ jobs:
           retention-days: 90
 
   docker:
-    name: Сборка образов (engine: тесты внутри сборки; platform)
+    name: "Сборка образов (engine: тесты внутри сборки; platform)"
     runs-on: ubuntu-latest
     needs: [bridge-integration]
     steps:
       - uses: actions/checkout@v4
       - name: engine (multi-stage, 125 тестов + конформанс внутри сборки)
         run: docker build -f eng6-service/deploy/Dockerfile -t afina/eng6-plan:ci eng6-service
-      - name: platform (python:3.11-slim, non-root, healthcheck)
+      - name: "platform (python:3.11-slim, non-root, healthcheck)"
         run: docker build -f unified/deploy/Dockerfile.platform -t afina/platform:ci .
       - name: compose-конфигурация валидна
         run: docker compose -f unified/deploy/docker-compose.unified.yml config --quiet
