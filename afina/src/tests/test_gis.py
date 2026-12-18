@@ -20,6 +20,16 @@ class CRSTests(unittest.TestCase):
         u = crs.latlon_to_utm(55.7522, 37.6156)
         self.assertEqual(u["zone"], 37)
         self.assertTrue(u["north"])
+        self.assertEqual(crs.utm_zone(180), 60)
+        self.assertEqual(crs.utm_zone(-180), 1)
+
+    def test_invalid_coordinates_rejected(self):
+        # P2-07: не «зона 61» и не молчаливый результат за областью UTM.
+        for lat, lon in ((91, 0), (0, 181), (0, -181), (-81, 0)):
+            with self.assertRaises(ValueError):
+                crs.latlon_to_utm(lat, lon)
+        with self.assertRaises(ValueError):
+            crs.utm_to_latlon(0, 0, 61)
 
     def test_molodensky_small_shift(self):
         r = crs.wgs84_to_sk42(55.7522, 37.6156)

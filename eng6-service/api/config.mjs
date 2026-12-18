@@ -104,6 +104,9 @@ export const config = Object.freeze({
     ringSize: int('ENG6_AUDIT_RING', 2000, 16, 1_000_000),
     /** логировать тело запроса целиком (только для отладки; в бою — хэш) */
     logPayload: bool('ENG6_AUDIT_LOG_PAYLOAD', false),
+    /** ротация append-only журнала: размер и число архивов (P2-08) */
+    maxBytes: int('ENG6_AUDIT_MAX_BYTES', 100 * 1024 * 1024, 1024 * 1024, 10 * 1024 * 1024 * 1024),
+    maxFiles: int('ENG6_AUDIT_MAX_FILES', 5, 1, 50),
   },
   metrics: {
     enabled: bool('ENG6_METRICS_ENABLED', true),

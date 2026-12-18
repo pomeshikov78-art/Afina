@@ -66,6 +66,12 @@ class Q:
         if DIM[self.unit] != DIM[unit]:
             raise DimensionError(
                 f"несовместимые размерности: «{self.unit}» {DIM[self.unit]} → «{unit}» {DIM[unit]} — передача заблокирована (ENG-004)")
+        # Температура — аффинное преобразование, а не масштаб: без этого
+        # Q(20, "°C").to("К") падал KeyError (P2-07).
+        if self.unit == "°C" and unit == "К":
+            return Q(self.value + 273.15, unit)
+        if self.unit == "К" and unit == "°C":
+            return Q(self.value - 273.15, unit)
         return Q(self.value * FACTOR[self.unit] / FACTOR[unit], unit)
 
     # --- арифметика (линейные единицы) ---

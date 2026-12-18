@@ -30,6 +30,7 @@ if AFINA_SRC not in sys.path:
     sys.path.insert(0, AFINA_SRC)
 
 from afina.eng6.runner import CalcQueue  # noqa: E402  (очередь платформы, ARC-003)
+from afina.eng6 import rf as afina_rf  # noqa: E402  (бюджет неопределённости, P1-10)
 
 from audit_bridge import UnifiedAuditLedger  # noqa: E402
 from backend_arc002 import (Eng6PlanBackend, Eng6ProbeBackend, make_passport,  # noqa: E402
@@ -146,7 +147,10 @@ class UnifiedPlanService:
                         results_ref=stable_hash(response),
                         warnings=pre_warnings + [f"{i.get('sev')}/{i.get('code')}" for i in issues[:6]],
                         applicability={"terrain": ((request.get("environment") or {}).get("terrain") or {}).get("source", "default")},
-                        uncertainty_db={"data": 1.2, "numeric": 0.3, "model_params": 3.8, "physical_model": 2.1})
+                        uncertainty_db=afina_rf.uncertainty_budget(
+                            "PLAN-01", ((request.get("environment") or {}).get("clutterType") or "open"),
+                            f_mhz=900.0,
+                            max_distance_km=max(1.0, float(((request.get("constraints") or {}).get("maxRangeKm") or 10.0)))))
         run_id = passport.run_id
         cb(0.75)
 

@@ -28,8 +28,14 @@ const WORKER_PATH = fileURLToPath(new URL('./worker.mjs', import.meta.url));
  * (HTTP-буферы, хранилище задач) и под страничный кэш.
  */
 export function autoWorkerHeapMb(workers) {
-  const total = os.totalmem();
-  const per = Math.floor(total / Math.max(1, workers) / 2 / 1048576);
+  // os.totalmem() в контейнере часто показывает память ХОСТА, а не cgroup-лимит.
+  // process.constrainedMemory() возвращает лимит cgroup (если он есть) — именно
+  // от него нужно считать бюджет, иначе 2 воркера × 1536 МБ при лимите 1 ГБ
+  // гарантируют OOM (P0-04). Резерв 64 МБ оставляем родителю (HTTP/задачи).
+  const constrained = typeof process.constrainedMemory === 'function' ? process.constrainedMemory() : 0;
+  const total = constrained > 0 ? constrained : os.totalmem();
+  const totalMb = Math.floor(total / 1048576);
+  const per = Math.floor(Math.max(0, totalMb - 64) / Math.max(1, workers) * 0.6);
   return Math.max(192, Math.min(1536, per));
 }
 
@@ -177,16 +183,34 @@ export class WorkerPool {
    * @returns {Promise<{result:object, computeMs:number, queueWaitMs:number, workerIdx:number}>}
    * @throws {{code:'QUEUE_FULL'}} при переполнении очереди (→ HTTP 429)
    */
-  submit(taskId, request, opts = {}) {
-    if (this.closed) return Promise.reject(Object.assign(new Error('пул остановлен'), { code: 'POOL_CLOSED' }));
+  /**
+   * Атомарная попытка постановки задачи: проверка очереди и enqueue выполняются
+   * синхронно, без await между ними. Это устраняет TOCTOU, из-за которого
+   * сервер отдавал 202, а затем pool.submit() отклонял задачу с QUEUE_FULL.
+   * @returns {{ok:true,promise:Promise}|{ok:false,error:Error}}
+   */
+  trySubmit(taskId, request, opts = {}) {
+    if (this.closed) {
+      return { ok: false, error: Object.assign(new Error('пул остановлен'), { code: 'POOL_CLOSED' }) };
+    }
     if (this.queue.length >= this.maxQueue) {
       this.stats.rejectedQueueFull++;
       M.queueRejected.inc({});
       const err = new Error(`Очередь переполнена (${this.queue.length}/${this.maxQueue})`);
       err.code = 'QUEUE_FULL';
       err.retryAfterMs = Math.max(1000, Math.ceil((this.taskTimeoutMs / Math.max(1, this.size)) * 0.5));
-      return Promise.reject(err);
+      return { ok: false, error: err };
     }
+    return { ok: true, promise: this._enqueue(taskId, request, opts) };
+  }
+
+  /** Совместимый API: при переполнении возвращает rejected Promise (как раньше). */
+  submit(taskId, request, opts = {}) {
+    const r = this.trySubmit(taskId, request, opts);
+    return r.ok ? r.promise : Promise.reject(r.error);
+  }
+
+  _enqueue(taskId, request, opts = {}) {
     this.stats.submitted++;
     const queuedAt = Date.now();
     const timeoutMs = opts.timeoutMs ?? this.taskTimeoutMs;

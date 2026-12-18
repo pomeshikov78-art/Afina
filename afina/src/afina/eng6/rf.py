@@ -166,6 +166,26 @@ class CoverageResult:
     preliminary: bool = True           # маркировка достоверности
 
 
+def uncertainty_budget(model_key: str = "SPM", env: str = "urban", f_mhz: float = 900.0,
+                       max_distance_km: float = 1.0) -> Dict[str, float]:
+    """P1-10: компоненты неопределённости — расчёт из модели/среды/дальности.
+
+    Значения — инженерные бюджеты (1σ, дБ), не «магические константы»:
+    модель задаёт model_params, среда/дальность — data/physical, частота —
+    numeric. Возвращаются раздельно (MOD-005/MAT-05), RSS считается вызывающим.
+    """
+    model_params = {
+        "FSPL": 1.0, "OKUMURA_HATA": 3.8, "COST231_HATA": 3.5, "SPM": 4.2,
+        "NOISE_FLOOR": 1.0, "PLAN-01": 4.0,
+    }.get(str(model_key).upper(), 3.0)
+    env_key = str(env).lower()
+    data = 1.0 + (0.3 if any(k in env_key for k in ("urban", "city", "forest")) else 0.0)
+    numeric = 0.1 + 0.05 * math.log10(max(1.0, float(f_mhz)))
+    physical = 1.5 + 0.4 * math.log10(max(1.0, float(max_distance_km)))
+    return {"data": round(data, 2), "numeric": round(numeric, 2),
+            "model_params": round(model_params, 2), "physical_model": round(physical, 2)}
+
+
 def coverage_grid(stations: List[BaseStation], width_m: float, height_m: float, cell_m: float,
                   model_key: str = "SPM", env: str = "urban", h_ms_m: float = 1.5,
                   threshold_dbm: float = -95.0, heights=None, f_ghz: float = 3.5,
@@ -222,7 +242,8 @@ def coverage_grid(stations: List[BaseStation], width_m: float, height_m: float, 
     return CoverageResult(
         rx_dbm=rx, cell_m=cell_m, coverage_pct=round(100.0 * covered / total, 2),
         threshold_dbm=threshold_dbm, model=model_key, assumptions=assumptions,
-        uncertainty_db={"data": 1.2, "numeric": 0.3, "model_params": 3.8, "physical_model": 2.1},
+        uncertainty_db=uncertainty_budget(model_key, env, 900.0,
+                                          max(width_m, height_m) / 1000.0),
         sinr_db=sinr, best_server=best, preliminary=(model_key in ("FSPL",)))
 
 

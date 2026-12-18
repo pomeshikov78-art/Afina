@@ -56,6 +56,9 @@ class MAT02_Dimensions(unittest.TestCase):
         self.assertAlmostEqual(Q(1.5, "км").to("м").value, 1500.0)
         self.assertAlmostEqual(Q(2, "ч").to("мин").value, 120.0)
         self.assertAlmostEqual(Q(3500, "МГц").to("Гц").value, 3.5e9)
+        # P2-07: температура — аффинное преобразование, не KeyError
+        self.assertAlmostEqual(Q(20, "°C").to("К").value, 293.15)
+        self.assertAlmostEqual(Q(293.15, "К").to("°C").value, 20.0)
 
     def test_unknown_blocks_arithmetic(self):
         # EQP-001: «неизвестно» (None) не подменяется условным значением

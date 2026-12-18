@@ -3,7 +3,7 @@
 Версионирование: /api/v1/... Идемпотентность: PUT/POST с client_id не создаёт дубликатов
 (INT-002). Все действия — через RBAC и аудит. Тяжёлые расчёты — через очередь (ARC-003).
 """
-import json, math, os, re, secrets, sys, time, threading
+import hashlib, json, math, os, re, secrets, sys, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.parse
 from urllib.parse import urlparse, parse_qs, unquote
@@ -18,7 +18,33 @@ from afina.ai import rag as ai_rag
 
 API = "/api/v1"
 VERSION = "1.0.0"
+# Жёсткий потолок тела запроса (P1-05): без него 10 МБ JSON принимался,
+# а отрицательный Content-Length удерживал поток до закрытия клиентом.
+MAX_BODY_BYTES = int(os.environ.get("AFINA_MAX_BODY_BYTES", "8388608"))
 _START_TIME = None  # инициализируется при старте сервера (для afina_uptime_seconds)
+
+
+def _epoch(value, default=None):
+    """P2-02: ISO-8601/число → epoch; невалидная дата — ValueError, не TypeError."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise ValueError("время не может быть bool")
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        from datetime import datetime
+        v = value.strip().replace("Z", "+00:00")
+        try:
+            return datetime.fromisoformat(v).timestamp()
+        except ValueError:
+            for fmt in ("%Y-%m-%d", "%d.%m.%Y"):
+                try:
+                    return datetime.strptime(v, fmt).replace(tzinfo=None).timestamp()
+                except ValueError:
+                    pass
+        raise ValueError(f"некорректная дата/время: {value!r}")
+    raise ValueError(f"некорректный тип времени: {type(value).__name__}")
 
 
 class AfinaApp:
@@ -34,12 +60,50 @@ class AfinaApp:
         self.queue = CalcQueue(persist_path=queue_path or os.path.join(base, "queue.json"), workers=1)
         self.requirements_path = requirements_path
         self._idempotency = {}
+        self._calc_idem = {}
+        # P1-04: простая защита от онлайн-перебора. Ключ — IP|логин,
+        # состояние in-memory (для одного процесса; при масштабировании — Redis).
+        self._login_fail = {}
+        self._login_lock = threading.Lock()
         self.queue.register("RF-03", self._rf03)
         self.queue.register("RF-07", self._rf07)
         self.queue.register("PWR-01", self._pwr01)
         self.queue.register("OPT-01", self._opt01)
         self.queue.register("LCC-01", self._lcc01)
         self.queue.register("COSIM-01", self._cosim01)
+        self._calc_functions = ["RF-03", "RF-07", "PWR-01", "OPT-01", "LCC-01", "COSIM-01"]
+        # P0-01 (PLAN-01 в продукте): мост подключается только при явно заданном
+        # AFINA_ENG6_URL — иначе платформа остаётся автономной (тесты/офлайн).
+        self.plan_service = None
+        # R-05: отдельная очередь для тяжёлых планов, чтобы PLAN-01 не
+        # блокировал RF-03/RF-07 в общей очереди.
+        self.plan_queue = None
+        engine_url = os.environ.get("AFINA_ENG6_URL")
+        if engine_url:
+            try:
+                candidates = []
+                if os.environ.get("AFINA_BRIDGE_DIR"):
+                    candidates.append(os.path.abspath(os.environ["AFINA_BRIDGE_DIR"]))
+                here = os.path.dirname(__file__)
+                # dev-дерево: afina/src/afina/server → ../../../../unified/bridge
+                # Docker:     /app/afina/server       → ../../../unified/bridge
+                candidates += [
+                    os.path.abspath(os.path.join(here, "..", "..", "..", "..", "unified", "bridge")),
+                    os.path.abspath(os.path.join(here, "..", "..", "..", "unified", "bridge")),
+                    os.path.abspath(os.path.join(here, "..", "..", "..", "..", "bridge")),
+                ]
+                bridge_dir = next((c for c in candidates if os.path.isfile(
+                    os.path.join(c, "plan_service.py"))), candidates[0])
+                if bridge_dir not in sys.path:
+                    sys.path.insert(0, bridge_dir)
+                from plan_service import UnifiedPlanService  # noqa: E402
+                ledger = os.environ.get("AFINA_UNIFIED_AUDIT_FILE") or os.path.join(base, "unified_audit.ndjson")
+                self.plan_service = UnifiedPlanService(os.path.abspath(db_path), engine_url, ledger_path=ledger)
+                self.plan_queue = CalcQueue(persist_path=os.path.join(base, "plan_queue.json"), workers=1)
+                self.plan_service.register(self.plan_queue)
+                self._calc_functions.append("PLAN-01")
+            except Exception as e:  # мост не должен ронять платформу при старте
+                sys.stderr.write(f"PLAN-01 bridge disabled: {type(e).__name__}: {e}\n")
 
     # ---------- обработчики расчётов (реальное ядро ENG6+) ----------
     def _rf03(self, payload, progress_cb=None):
@@ -70,7 +134,9 @@ class AfinaApp:
         lb = rf.LinkBudget(**{k: v for k, v in payload.items() if k in rf.LinkBudget.__dataclass_fields__})
         p = Passport.new("RF-07", "LINK_BUDGET", "1.0.0", "Engineering", "L1", payload)
         res = lb.result(); res["passport"] = None
-        p.finish(status="done", uncertainty_db={"data": 1.0, "numeric": 0.1, "model_params": 1.5, "physical_model": 1.0})
+        # P1-10: неопределённость — из бюджета модели/полосы, не константы.
+        p.finish(status="done", uncertainty_db=rf.uncertainty_budget(
+            "NOISE_FLOOR", f_mhz=max(1.0, lb.bandwidth_hz / 1e6), max_distance_km=1.0))
         res["passport"] = p.to_dict()
         self._save_calc(p, payload, res)
         return res
@@ -152,6 +218,7 @@ class AfinaApp:
         add("POST", "/register", self.r_register, auth=False)
         add("POST", "/login", self.r_login, auth=False)
         add("GET", "/session", self.r_session)
+        add("POST", "/logout", self.r_logout)
         add("GET", "/objects", self.r_objects_list)
         add("POST", "/objects", self.r_object_create, op="edit_models_cond")
         add("POST", "/locks", self.r_lock, op="edit_models_cond")
@@ -160,11 +227,11 @@ class AfinaApp:
         add("GET", "/calc/(.*)", self.r_calc_get)
         add("GET", "/queue", self.r_queue)
         add("GET", "/notifications", self.r_ntf_list)
-        add("POST", "/notifications/(\\d+)/advance", self.r_ntf_advance)
+        add("POST", "/notifications/(\\d+)/advance", self.r_ntf_advance, op="notification_advance")
         add("GET", "/zam", self.r_zam_list)
         add("POST", "/zam", self.r_zam_create, op="edit_models_cond")
-        add("POST", "/zam/([\\w-]+)/advance", self.r_zam_advance)
-        add("POST", "/telemetry", self.r_telemetry)
+        add("POST", "/zam/([\\w-]+)/advance", self.r_zam_advance, op="zam_advance")
+        add("POST", "/telemetry", self.r_telemetry, op="telemetry_write")
         add("GET", "/audit", self.r_audit, op="audit_read")
         add("GET", "/audit/verify", self.r_audit_verify, op="audit_read")
         add("GET", "/export/objects", self.r_export_objects, op="export_limited")
@@ -183,16 +250,16 @@ class AfinaApp:
         add("POST", "/twins/predict", self.r_twin_predict, op="run_calc")
         add("GET", "/changes", self.r_changes_list)
         add("POST", "/changes", self.r_change_create, op="edit_models_cond")
-        add("POST", "/changes/([\\w.-]+)/advance", self.r_change_advance)
+        add("POST", "/changes/([\\w.-]+)/advance", self.r_change_advance, op="change_advance")
         add("GET", "/rules", self.r_rules)
         add("POST", "/rules/check", self.r_rules_check)
         add("POST", "/validate", self.r_validate)
         add("GET", "/conflicts", self.r_conflicts_list)
         add("POST", "/conflicts", self.r_conflict_create, op="edit_models_cond")
-        add("POST", "/conflicts/([\\w.-]+)/resolve", self.r_conflict_resolve)
+        add("POST", "/conflicts/([\\w.-]+)/resolve", self.r_conflict_resolve, op="conflict_resolve")
         add("POST", "/archive/([\\w.\\-]+)", self.r_archive_create, op="baseline_fix")
-        add("POST", "/ntf", self.r_ntf_create)
-        add("POST", "/escalation", self.r_escalation)
+        add("POST", "/ntf", self.r_ntf_create, op="notification_advance")
+        add("POST", "/escalation", self.r_escalation, op="notification_advance")
         # ---- G4 ----
         add("POST", "/twins/([^/]+)/scenario", self.r_scenario_run, op="run_calc")
         add("GET", "/scenarios", self.r_scenarios_list)
@@ -226,7 +293,7 @@ class AfinaApp:
         add("GET", "/vt/panel", self.r_vt_panel)
         # ---- G4.5: геймификация и обучение (§4.11) ----
         add("GET", "/game/rules", self.r_game_rules)
-        add("POST", "/game/award", self.r_game_award)
+        add("POST", "/game/award", self.r_game_award, op="run_calc")
         add("GET", "/game/scores", self.r_game_scores)
         add("POST", "/game/revoke", self.r_game_revoke, op="verify")
         add("GET", "/game/polygon", self.r_game_polygon)
@@ -249,6 +316,18 @@ class AfinaApp:
         users = s.app.store.q("SELECT COUNT(*) c FROM users")[0]["c"]
         tok = (s.headers.get("Authorization") or "").replace("Bearer ", "")
         sess = s.app.store.session(tok) if tok else None
+        if users == 0:
+            # P1-03: bootstrap-администратора нельзя создать с любого сетевого
+            # адреса. Либо одноразовый токен из env, либо только loopback.
+            expected = os.environ.get("AFINA_BOOTSTRAP_TOKEN", "")
+            if expected:
+                supplied = s.headers.get("X-Bootstrap-Token", "") or str(body.get("bootstrap_token", ""))
+                if not secrets.compare_digest(str(supplied), expected):
+                    s.app.store.audit("аноним", "-", "ОТКАЗ bootstrap: неверный токен", body.get("login", "?"), "sec", "bootstrap")
+                    return 403, {"error": "bootstrap требует корректный X-Bootstrap-Token"}
+            elif s.client_address[0] not in ("127.0.0.1", "::1", "localhost"):
+                s.app.store.audit("аноним", "-", "ОТКАЗ bootstrap: не loopback", body.get("login", "?"), "sec", "bootstrap")
+                return 403, {"error": "первый администратор создаётся только с localhost или с AFINA_BOOTSTRAP_TOKEN"}
         if users > 0 and not (sess and sess["role"] == "Администратор системы"):
             s.app.store.audit(sess["login"] if sess else "аноним", sess["role"] if sess else "-",
                               "ОТКАЗ регистрации пользователя", body.get("login", "?"), "sec", "требуется Администратор системы")
@@ -260,12 +339,46 @@ class AfinaApp:
         return 200, {"ok": True, "login": body["login"], "role": body["role"]}
 
     def r_login(self, s, body):
-        r = s.app.store.login(body.get("login", ""), body.get("password", ""))
+        login = str(body.get("login", ""))
+        ip = s.client_address[0] if s.client_address else "?"
+        key = f"{ip}|{login}"
+        now = time.time()
+        max_fails = int(os.environ.get("AFINA_LOGIN_MAX_FAILS", "5"))
+        window_s = int(os.environ.get("AFINA_LOGIN_WINDOW_S", "900"))
+        lock_s = int(os.environ.get("AFINA_LOGIN_LOCK_S", "900"))
+        with s.app._login_lock:
+            rec = s.app._login_fail.get(key)
+            if rec and rec.get("until", 0) > now:
+                s.app.store.audit(login, "-", "ОТКАЗ входа: блокировка перебора", "auth", "sec", "rate-limit")
+                return 429, {"error": "слишком много неудачных попыток — повторите позже",
+                             "retry_after_s": int(rec["until"] - now)}
+            if rec and now - rec.get("first", now) > window_s:
+                rec = None
+                s.app._login_fail.pop(key, None)
+        r = s.app.store.login(login, body.get("password", ""))
         if not r:
-            s.app.store.audit(body.get("login", "?"), "-", "неуспешный вход", "auth", "sec", "отказано")
+            with s.app._login_lock:
+                rec = s.app._login_fail.get(key) or {"count": 0, "first": now, "until": 0}
+                rec["count"] += 1
+                if rec["count"] >= max_fails:
+                    rec["until"] = now + lock_s
+                s.app._login_fail[key] = rec
+            s.app.store.audit(login, "-", "неуспешный вход", "auth", "sec", "отказано")
+            if rec["count"] >= max_fails:
+                return 429, {"error": "слишком много неудачных попыток — учётная запись/IP временно заблокированы",
+                             "retry_after_s": lock_s}
             return 401, {"error": "неверные учётные данные"}
+        with s.app._login_lock:
+            s.app._login_fail.pop(key, None)
         s.app.store.audit(r["login"], r["role"], "вход в систему", "сессия", "sec")
         return 200, r
+
+    def r_logout(self, s, body):
+        tok = (s.headers.get("Authorization") or "").replace("Bearer ", "")
+        ok = s.app.store.logout(tok)
+        if ok:
+            s.app.store.audit(s.user["login"], s.user["role"], "выход из системы (сессия отозвана)", "сессия", "sec")
+        return 200, {"ok": ok}
 
     def r_session(self, s, body):
         return 200, {"login": s.user["login"], "role": s.user["role"], "display": s.user["display"]}
@@ -284,6 +397,7 @@ class AfinaApp:
         lk = s.app.store.q("SELECT * FROM locks WHERE object_id=?", (oid,))
         if lk and lk[0]["user_login"] != s.user["login"]:
             return 409, {"error": f"объект заблокирован: {lk[0]['user_login']} (совместная сессия)"}
+        s.app.store.record_history("objects", oid, "overwrite", s.user["login"])
         s.app.store.x("""INSERT OR REPLACE INTO objects(id,project,class,name,x,y,z,attrs,ts_code,dat_status,source,recorded_at,created_by)
                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (oid, body.get("project", "P-1"), body.get("class", "COM"), body.get("name", oid),
@@ -313,24 +427,63 @@ class AfinaApp:
 
     def r_calc_submit(self, s, body):
         fn = body.get("function")
-        if fn not in ("RF-03", "RF-07", "PWR-01", "OPT-01", "LCC-01", "COSIM-01"):
+        if fn not in self._calc_functions:
             return 400, {"error": f"функция «{fn}» не зарегистрирована в очереди — запуск невозможен (тихая подмена запрещена)"}
-        jid = s.app.queue.submit(fn, body)
+        # INT-002: повтор с тем же client_id не создаёт второе задание.
+        cid = body.get("client_id")
+        idem_ttl = int(os.environ.get("AFINA_IDEMPOTENCY_TTL_S", "86400"))
+        body_hash = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False,
+                                              default=str).encode()).hexdigest()
+        if cid:
+            prior = s.app._calc_idem.get(cid)
+            if prior:
+                if prior.get("body_hash") != body_hash:
+                    return 409, {"error": "client_id уже использован с другим телом запроса (INT-002)"}
+                if time.time() - prior.get("ts", 0) <= idem_ttl:
+                    return 202, {"job_id": prior["job_id"], "status": "queued", "idempotent_replay": True}
+                s.app._calc_idem.pop(cid, None)
+        # Ограничение очереди: не даём неограниченно копить задания в памяти.
+        max_q = int(os.environ.get("AFINA_MAX_QUEUE", "1000"))
+        jobs = list(s.app.queue.snapshot().get("jobs", []))
+        if s.app.plan_queue is not None:
+            jobs += list(s.app.plan_queue.snapshot().get("jobs", []))
+        queued = sum(1 for j in jobs if j.get("status") == "queued")
+        if queued >= max_q:
+            return 429, {"error": "очередь расчётов переполнена — повторите позже",
+                         "queued": queued, "max_queue": max_q}
+        queue = s.app.plan_queue if (fn == "PLAN-01" and s.app.plan_queue is not None) else s.app.queue
+        jid = queue.submit(fn, body)
+        if cid:
+            now = time.time()
+            if len(s.app._calc_idem) > 5000:
+                s.app._calc_idem = {k: v for k, v in s.app._calc_idem.items()
+                                    if now - v.get("ts", 0) <= idem_ttl}
+            s.app._calc_idem[cid] = {"job_id": jid, "ts": now, "body_hash": body_hash}
         s.app.store.audit(s.user["login"], s.user["role"], f"постановка расчёта {fn} в очередь", jid)
         return 202, {"job_id": jid, "status": "queued"}
 
     def r_calc_get(self, s, body, job_id=None):
         snap = s.app.queue.jobs.get(job_id)
+        if not snap and s.app.plan_queue is not None:
+            snap = s.app.plan_queue.jobs.get(job_id)
         if not snap:
             return 404, {"error": "задание не найдено"}
         from dataclasses import asdict
         d = asdict(snap)
-        if d["status"] == "done" and d["result_ref"] and os.path.exists(d["result_ref"]):
-            d["result"] = json.load(open(d["result_ref"], encoding="utf-8"))
+        # P3-02: абсолютный путь результата — внутренняя деталь; наружу не отдаём.
+        result_ref = d.pop("result_ref", None)
+        d.pop("passport_ref", None)
+        d["result_available"] = bool(result_ref and os.path.exists(result_ref))
+        if d["status"] == "done" and result_ref and os.path.exists(result_ref):
+            with open(result_ref, encoding="utf-8") as f:
+                d["result"] = json.load(f)
         return 200, d
 
     def r_queue(self, s, body):
-        return 200, s.app.queue.snapshot()
+        snap = s.app.queue.snapshot()
+        if s.app.plan_queue is not None:
+            snap["jobs"] = list(snap.get("jobs", [])) + list(s.app.plan_queue.snapshot().get("jobs", []))
+        return 200, snap
 
     def r_ntf_list(self, s, body):
         return 200, {"notifications": s.app.store.q("SELECT * FROM notifications ORDER BY id DESC LIMIT 200")}
@@ -350,6 +503,7 @@ class AfinaApp:
 
     def r_zam_create(self, s, body):
         zid = body.get("id") or ("ЗАМ-" + str(int(time.time()) % 100000))
+        s.app.store.record_history("zam", zid, "overwrite", s.user["login"])
         s.app.store.x("INSERT OR REPLACE INTO zam(id,title,crit,org,req,status,basis,own_user,created) VALUES(?,?,?,?,?,?,?,?,?)",
                   (zid, body.get("title", ""), body.get("crit", "Минорный"), body.get("org", ""),
                    body.get("req", ""), "Предложено", body.get("basis", ""), s.user["login"], time.time()))
@@ -363,7 +517,10 @@ class AfinaApp:
         rows = s.app.store.q("SELECT * FROM zam WHERE id=?", (zid,))
         if not rows: return 404, {"error": "замечание не найдено"}
         z = rows[0]
-        nxt = body.get("to") or (CH[min(CH.index(z["status"]) + 1, len(CH) - 1)] if z["status"] in CH else "Устранено")
+        requested = body.get("to")
+        if requested is not None and requested not in CH:
+            return 400, {"error": f"недопустимый статус «{requested}»; разрешены: {CH}"}
+        nxt = requested or (CH[min(CH.index(z["status"]) + 1, len(CH) - 1)] if z["status"] in CH else "Устранено")
         # Maker–Checker (SEC-005): согласование — только утверждающий и не автор
         if nxt == "Согласовано":
             if s.user["role"] != "Уполномоченный утверждающий":
@@ -379,14 +536,33 @@ class AfinaApp:
         return 200, {"id": zid, "status": nxt}
 
     def r_telemetry(self, s, body):
-        # DGT-002: телеметрия НЕ изменяет базовую конфигурацию — только наблюдения
+        # DGT-002: телеметрия НЕ изменяет базовую конфигурацию — только наблюдения.
+        # P2-02: валидация до записи — иначе KeyError/ValueError превращались в 500.
+        try:
+            oid = str(body.get("object_id") or "").strip()
+            metric = str(body.get("metric") or "").strip()
+            if not oid or not metric:
+                raise ValueError("object_id и metric обязательны")
+            value = float(body.get("value"))
+            if not math.isfinite(value):
+                raise ValueError("value должно быть конечным числом")
+            ts = _epoch(body.get("ts"), time.time())
+            quality = str(body.get("quality") or "наблюдение")[:80]
+        except (TypeError, ValueError) as e:
+            return 400, {"error": f"некорректная телеметрия: {e}"}
         s.app.store.x("INSERT INTO telemetry(object_id,ts,metric,value,quality) VALUES(?,?,?,?,?)",
-                  (body["object_id"], body.get("ts", time.time()), body["metric"], float(body["value"]),
-                   body.get("quality", "наблюдение")))
+                  (oid, ts, metric, value, quality))
+        s.app.store.audit(s.user["login"], s.user["role"], "телеметрия (наблюдение)", oid, "data",
+                          f"{metric}={value}; базовая линия не изменена (DGT-002)")
         return 200, {"ok": True, "note": "записано как наблюдение; базовая линия не изменена (DGT-002)"}
 
     def r_audit(self, s, body):
-        lim = int(s.query.get("limit", ["100"])[0])
+        try:
+            lim = int(s.query.get("limit", ["100"])[0])
+        except (TypeError, ValueError):
+            return 400, {"error": "limit должен быть целым числом"}
+        if not 1 <= lim <= 1000:
+            return 400, {"error": "limit вне диапазона 1…1000"}
         return 200, {"audit": s.app.store.q("SELECT ts,user_login,role,action,object,class,result FROM audit ORDER BY id DESC LIMIT ?", (lim,))}
 
     def r_audit_verify(self, s, body):
@@ -431,7 +607,8 @@ class AfinaApp:
 
     def r_requirements(self, s, body):
         if s.app.requirements_path and os.path.exists(s.app.requirements_path):
-            d = json.load(open(s.app.requirements_path, encoding="utf-8"))
+            with open(s.app.requirements_path, encoding="utf-8") as f:
+                d = json.load(f)
             return 200, d
         return 200, {"note": "путь к Приложению А не настроен", "requirements": []}
 
@@ -457,7 +634,8 @@ class AfinaApp:
             if self.tz_path and os.path.exists(self.tz_path):
                 self.rag.add_markdown(self.tz_path, doc_id="ТЗ.АФИНА.11.0")
             if self.requirements_path0 and os.path.exists(self.requirements_path0):
-                d = json.load(open(self.requirements_path0, encoding="utf-8"))
+                with open(self.requirements_path0, encoding="utf-8") as f:
+                    d = json.load(f)
                 for r in d.get("requirements", []):
                     self.rag.add_text("ПриложениеА", r["id"],
                                       f"{r['id']} ({r['priority']}): {r['requirement']} — критерий: {r['acceptance_criteria']}")
@@ -834,9 +1012,13 @@ class AfinaApp:
 
     def r_vt_bench_add(self, s, body):
         bid = body.get("id") or f"СТЕНД-{int(time.time() * 1000) % 10 ** 7}"
+        try:
+            due = _epoch(body.get("calib_due"), None)
+        except ValueError as e:
+            return 400, {"error": str(e)}
         s.app.store.x("INSERT OR REPLACE INTO vt_benches VALUES(?,?,?,?,?,?,?)",
                       (bid, body.get("name", ""), body.get("kind", ""), body.get("passport", ""),
-                       body.get("calib_due"), body.get("status", "зарегистрирован"), time.time()))
+                       due, body.get("status", "зарегистрирован"), time.time()))
         s.app.store.audit(s.user["login"], s.user["role"], f"стенд/СИ {bid} внесён в реестр", bid, "data",
                           f"поверка до {body.get('calib_due')}")
         return 200, {"id": bid, "ok": True}
@@ -852,6 +1034,13 @@ class AfinaApp:
         return (200, p) if p else (404, {"error": "испытание не найдено"})
 
     def r_vt_test_approve(self, s, body, tid=None):
+        rows = s.app.store.q("SELECT created_by FROM vt_tests WHERE id=?", (tid,))
+        if not rows:
+            return 404, {"status": "error", "error": "испытание не найдено"}
+        if rows[0].get("created_by") == s.user["login"]:
+            s.app.store.audit(s.user["login"], s.user["role"], f"ОТКАЗ самосогласования испытания {tid}",
+                              tid, "sec", "SEC-005 Maker–Checker")
+            return 403, {"error": "нельзя согласовывать испытание, которое вы зарегистрировали (SEC-005)"}
         res = self._vt(s).approve_test(tid, s.user["login"], body.get("basis", ""))
         if res.get("status") == "error":
             return 400, res
@@ -868,7 +1057,8 @@ class AfinaApp:
     def r_vt_readiness(self, s, body):
         reqs = None
         if s.app.requirements_path and os.path.exists(s.app.requirements_path):
-            reqs = json.load(open(s.app.requirements_path, encoding="utf-8")).get("requirements", [])
+            with open(s.app.requirements_path, encoding="utf-8") as f:
+                reqs = json.load(f).get("requirements", [])
         project = s.query.get("project", ["P-1"])[0]
         res = self._vt(s).readiness(project, reqs)
         s.app.store.audit(s.user["login"], s.user["role"], f"оценка формальной готовности {project}: уровень {res['formal_level']}/4",
@@ -1123,6 +1313,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Authorization,Content-Type")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
+        # Базовая защита от XSS/кликджекинга. Inline-скрипты нужны текущему
+        # single-file UI, поэтому 'unsafe-inline' остаётся до выноса JS.
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                         "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(b)
 
@@ -1140,14 +1339,71 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Security-Policy",
+                                 "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                                 "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                                 "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Referrer-Policy", "no-referrer")
                 self.end_headers(); self.wfile.write(data)
                 return
         if method == "GET" and u_path == "/healthz":
             return self._json(200, {"status": "ok", "version": VERSION, "external_calls": 0})
+        if method == "GET" and u_path == "/readyz":
+            # P2-03: readiness ≠ liveness. Проверяем БД и зарегистрированные
+            # обработчики очереди; 503 при деградации, чтобы LB не слал трафик.
+            try:
+                self.app.store.q("SELECT 1 AS ok")
+                snap = self.app.queue.snapshot()
+                jobs = snap.get("jobs") or []
+                queued = sum(1 for j in jobs if j.get("status") == "queued")
+                running = sum(1 for j in jobs if j.get("status") == "running")
+                handlers = set(self.app.queue.handlers.keys())
+                if self.app.plan_queue is not None:
+                    handlers |= set(self.app.plan_queue.handlers.keys())
+                    for j in (self.app.plan_queue.snapshot().get("jobs") or []):
+                        queued += 1 if j.get("status") == "queued" else 0
+                        running += 1 if j.get("status") == "running" else 0
+                handlers = sorted(handlers)
+                if not handlers:
+                    return self._json(503, {"status": "not_ready", "reason": "no_queue_handlers"})
+                return self._json(200, {"status": "ready", "db": "ok", "queue": {
+                    "queued": queued, "running": running,
+                    "handlers": handlers, "plan01": "PLAN-01" in handlers}})
+            except Exception as e:
+                return self._json(503, {"status": "not_ready", "reason": type(e).__name__})
         if method == "GET" and u_path == "/metrics":
             return self._metrics()
-        n = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(n).decode() or "{}") if n else {}
+        if self.headers.get("Transfer-Encoding"):
+            # chunked/иные TE не поддерживаются: отказ вместо разбора
+            # неопределённого тела (request smuggling, P1-05).
+            self.close_connection = True
+            return self._json(400, {"error": "Transfer-Encoding не поддерживается; используйте Content-Length"})
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            n = 0
+        else:
+            try:
+                n = int(raw_len)
+            except (TypeError, ValueError):
+                return self._json(400, {"error": "некорректный Content-Length"})
+            if n < 0:
+                self.close_connection = True
+                return self._json(400, {"error": "отрицательный Content-Length запрещён"})
+            if n > MAX_BODY_BYTES:
+                self.close_connection = True
+                return self._json(413, {"error": f"тело запроса превышает лимит {MAX_BODY_BYTES} байт"})
+        if n:
+            raw = self.rfile.read(n)
+            if len(raw) != n:
+                return self._json(400, {"error": "тело запроса короче Content-Length"})
+            try:
+                body = json.loads(raw.decode("utf-8") or "{}")
+            except (UnicodeDecodeError, json.JSONDecodeError) as e:
+                return self._json(400, {"error": f"тело запроса не является корректным JSON: {e}"})
+        else:
+            body = {}
         for m, rx, fn, op, auth in self.routes:
             if m != method: continue
             mt = rx.match(u_path)

@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   line-a-python:
-    name: Линия A · «Афина» (Python 3.11, 145 тестов)
+    name: Линия A · «Афина» (Python 3.11, 151+ тестов)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +32,7 @@ jobs:
         run: python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tail -5
 
   line-b-node:
-    name: Линия B · ENG6-PLAN (Node 20, 125 тестов + conformance + selfcheck + smoke)
+    name: Линия B · ENG6-PLAN (Node 20, 131+ тестов + conformance + selfcheck + smoke)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +41,7 @@ jobs:
       - name: Зависимости (zero-deps; jsdom — devDependency смоука UI)
         working-directory: eng6-service
         run: npm install --no-audit --no-fund
-      - name: 125 тестов (unit + conformance)
+      - name: Тесты (unit + conformance)
         working-directory: eng6-service
         run: npm test
       - name: Selfcheck (21 приёмочная проверка, sha256 вендора)
@@ -64,7 +64,7 @@ jobs:
         with: {python-version: '3.11'}
       - uses: actions/setup-node@v4
         with: {node-version: '20'}
-      - name: тесты моста (37: маппинг 8 + бэкенды 8 + БД 5 + аудит 5 + live-сервис 7 + очередь live 4)
+      - name: тесты моста (91: маппинг + бэкенды + БД + аудит + live-сервис + очередь)
         working-directory: unified/bridge
         run: python -m unittest discover -s tests -p "test_*.py" -v
       - name: Кросс-верификация ARC-002 (XVER, RAW→ALIGNED)

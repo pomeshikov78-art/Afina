@@ -8,10 +8,13 @@ unified/var/
 *.tmp
 eng6-service/var/audit-smoke.ndjson
 
-# активация CI на GitHub требует scope «workflow» (PAT отклоняет запись .github/)
-# локальная копия держится вне индекса; источник истины — unified/ci/unified-ci.yml;
-# включение: создать .github/workflows/unified-ci.yml через веб-интерфейс GitHub
-# (скопировать содержимое unified/ci/unified-ci.yml) либо push токеном с scope workflow.
-.github/
+# P0-02/LEG-01: исходное изделие, извлечённый дубликат вендора и экспорт чата
+# не должны попадать в публичное дерево; рабочая копия вендора — core/vendor/.
+/chat-export-*.json
+/eng6_core_extracted.js
+/comms_planner_*_headless.html
+
+# CI включён: .github/workflows/unified-ci.yml — копия unified/ci/unified-ci.yml.
+# Если PAT не имеет scope workflow, push нужно выполнить токеном с этим scope.
 unified/installer/build/
 unified/installer/dist/

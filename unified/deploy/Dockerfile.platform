@@ -11,13 +11,16 @@ WORKDIR /app
 COPY afina/src/afina /app/afina
 COPY afina/src/client /app/client
 COPY unified/bridge /app/unified/bridge
+# зонд ARC-002 грузит вендор штатным загрузчиком (../../eng6-service/core)
+COPY eng6-service/core /app/eng6-service/core
 
 # данные: реестр требований (Прил. А) и ТЗ — для ИИ-RAG и валидаторов
 COPY afina/data/Афина_Реестр_требований_ПриложениеА.json /app/data/requirements.json
 COPY afina/Афина_Техническое_задание.md /app/data/tz.md
 
 ENV PYTHONUNBUFFERED=1 \
-    AFINA_ENG6_URL=http://engine:8080
+    AFINA_ENG6_URL=http://engine:8080 \
+    AFINA_BRIDGE_DIR=/app/unified/bridge
 RUN mkdir -p /data && chown -R afina:afina /app /data
 USER afina
 VOLUME /data

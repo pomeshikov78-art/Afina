@@ -639,7 +639,8 @@ class TestG4E2E(unittest.TestCase):
                                    "seed": {"w_nom": 2500, "w_peak": 4200, "t_ambient_c": 33,
                                             "t_limit_c": 40, "cooling_w": 2400, "mtbf_h": 9000, "mttr_h": 5}},
                  token=self.et, expect=202)[1]
-        for _ in range(60):
+        # 30 s budget: suite may run concurrently with line B / bridge in CI
+        for _ in range(300):
             st = call("GET", f"/calc/{j['job_id']}", token=self.et, expect=200)[1]
             if st["status"] in ("done", "error"): break
             time.sleep(0.1)
@@ -654,7 +655,7 @@ class TestG4E2E(unittest.TestCase):
         # неполный seed — ошибка решателя НЕ подменяется значением по умолчанию
         j2 = call("POST", "/calc", {"function": "COSIM-01", "seed": {"w_nom": 1000}},
                   token=self.et, expect=202)[1]
-        for _ in range(60):
+        for _ in range(300):
             st2 = call("GET", f"/calc/{j2['job_id']}", token=self.et, expect=200)[1]
             if st2["status"] in ("done", "error"): break
             time.sleep(0.1)

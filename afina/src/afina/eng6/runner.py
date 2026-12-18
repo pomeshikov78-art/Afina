@@ -35,6 +35,9 @@ class CalcQueue:
         self.results_dir = os.path.join(os.path.dirname(persist_path or "."), "results") if persist_path else None
         self._stop = False
         self._thread = None
+        # P1-06/целостность: _save вызывается из потока очереди и из submit
+        # одновременно; общий .tmp приводил к FileNotFoundError на os.replace.
+        self._io_lock = threading.RLock()
         if persist_path and os.path.exists(persist_path):
             self._load()
         if workers:
@@ -49,7 +52,7 @@ class CalcQueue:
         with self.lock:
             self.jobs[jid] = job
             self.order.append(jid)
-        self._save()
+        self._safe_save()
         return jid
 
     def start(self):
@@ -75,7 +78,7 @@ class CalcQueue:
                 time.sleep(0.05); continue
             job = self.jobs[jid]
             job.status = "running"; job.started_at = time.time()
-            self._save()
+            self._safe_save()
             try:
                 handler = self.handlers.get(job.function)
                 if handler is None:
@@ -91,11 +94,18 @@ class CalcQueue:
                 # задание сохранено: после перезапуска возможно безопасное повторное выполнение (OPS-003)
             finally:
                 job.finished_at = time.time()
-                self._save()
+                self._safe_save()
+
+    def _safe_save(self):
+        """Сбой диска не должен убивать поток очереди (P1-06)."""
+        try:
+            self._save()
+        except Exception:
+            traceback.print_exc()
 
     def _set_progress(self, jid, p):
         self.jobs[jid].progress = p
-        self._save()
+        self._safe_save()
 
     def _store_result(self, jid, res) -> str:
         if self.results_dir:
@@ -109,11 +119,14 @@ class CalcQueue:
     def _save(self):
         if not self.persist_path:
             return
-        os.makedirs(os.path.dirname(self.persist_path) or ".", exist_ok=True)
-        tmp = self.persist_path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"order": self.order, "jobs": {k: asdict(v) for k, v in self.jobs.items()}}, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.persist_path)
+        with self._io_lock:
+            os.makedirs(os.path.dirname(self.persist_path) or ".", exist_ok=True)
+            tmp = f"{self.persist_path}.{os.getpid()}.{threading.get_ident()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"order": self.order, "jobs": {k: asdict(v) for k, v in self.jobs.items()}}, f, ensure_ascii=False, indent=1)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.persist_path)
 
     def _load(self):
         with open(self.persist_path, encoding="utf-8") as f:

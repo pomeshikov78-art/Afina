@@ -65,7 +65,8 @@ class RagIndex:
         if not self.enabled:
             return 0
         doc_id = doc_id or os.path.basename(path)
-        text = open(path, encoding="utf-8").read()
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
         parts = re.split(r"\n(?=#{1,4} )", text)
         n = 0
         for part in parts:

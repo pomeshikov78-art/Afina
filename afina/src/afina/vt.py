@@ -104,8 +104,18 @@ class VTService:
     def bench_status(self, bench: Dict, now: Optional[float] = None) -> Dict:
         now = now or time.time()
         due = bench.get("calib_due")
-        if due is None:
+        if due is None or due == "":
             return {"state": "неизвестен", "warning": "срок поверки не указан — результаты НЕ применимы для подтверждения требования (§4.8.4)"}
+        if isinstance(due, str):
+            from datetime import datetime
+            try:
+                due = datetime.fromisoformat(due.strip().replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                return {"state": "неизвестен",
+                        "warning": f"срок поверки «{due}» не разобран — результаты НЕ применимы (§4.8.4)"}
+        if not isinstance(due, (int, float)):
+            return {"state": "неизвестен",
+                    "warning": "срок поверки имеет нечисловой тип — результаты НЕ применимы (§4.8.4)"}
         if due < now:
             return {"state": "просрочена поверка",
                     "warning": "СИ не соответствует условиям применения: результаты недопустимы для подтверждения требования (§4.8.4)"}
@@ -118,6 +128,7 @@ class VTService:
         if bench_id:
             b = self.store.q("SELECT * FROM vt_benches WHERE id=?", (bench_id,))
             warning = self.bench_status(b[0])["warning"] if b else f"стенд «{bench_id}» не зарегистрирован в реестре (§4.8.4)"
+        self.store.record_history("vt_tests", tid, "overwrite", by)
         self.store.x("""INSERT OR REPLACE INTO vt_tests(id,object_id,bench_id,basis,config_ref,method_ref,software,
                         conditions,raw,results,deviations,conclusion,approval,created,created_by)
                         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",

@@ -1,0 +1,192 @@
+"""Регрессии P1-01…P1-05: XSS-стоки, RBAC, body-limit, logout, lockout."""
+import http.client
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from afina.server.app import API, create_server
+
+PORT = 8501
+BASE = f"http://127.0.0.1:{PORT}{API}"
+
+
+def call(method, path, body=None, token=None, expect=None):
+    data = json.dumps(body).encode() if body is not None else None
+    path = urllib.parse.quote(path, safe="/?&=%")
+    req = urllib.request.Request(BASE + path, data=data, method=method)
+    req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            code, res = r.status, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        code, res = e.code, json.loads(e.read().decode() or "{}")
+    if expect is not None:
+        assert code == expect, f"{method} {path}: ожидался {expect}, получен {code}: {res}"
+    return code, res
+
+
+class SecurityHardeningE2E(unittest.TestCase):
+    httpd = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.td = tempfile.TemporaryDirectory()
+        db = os.path.join(cls.td.name, "sec.db")
+        cls.httpd, cls.app = create_server(db_path=db, port=PORT)
+        cls.th = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.th.start()
+        time.sleep(0.3)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.td.cleanup()
+
+    def test_01_bootstrap_rbac_and_logout(self):
+        call("POST", "/register", {"login": "admin", "password": "s3cr3t!", "role": "Администратор системы"}, expect=200)
+        admin = call("POST", "/login", {"login": "admin", "password": "s3cr3t!"}, expect=200)[1]["token"]
+        call("POST", "/register", {"login": "designer", "password": "p1", "role": "Проектировщик"}, token=admin, expect=200)
+        call("POST", "/register", {"login": "auditor", "password": "p2", "role": "Аудитор"}, token=admin, expect=200)
+        dt = call("POST", "/login", {"login": "designer", "password": "p1"}, expect=200)[1]["token"]
+        au = call("POST", "/login", {"login": "auditor", "password": "p2"}, expect=200)[1]["token"]
+
+        # Аудитор — read-only: не двигает замечание и не пишет телеметрию.
+        z = call("POST", "/zam", {"title": "Проверить XSS"}, token=dt, expect=200)[1]
+        call("POST", f"/zam/{z['id']}/advance", {"to": "Проверено"}, token=au, expect=403)
+        call("POST", "/telemetry", {"object_id": "OBJ-X", "metric": "rssi", "value": 1}, token=au, expect=403)
+        call("POST", f"/zam/{z['id']}/advance", {"to": "Проверено"}, token=dt, expect=200)
+
+        # Logout действительно отзывает сессию.
+        call("POST", "/logout", {}, token=dt, expect=200)
+        call("GET", "/objects", token=dt, expect=401)
+
+        # Повторные неудачи входа — 429 после порога.
+        for _ in range(4):
+            call("POST", "/login", {"login": "designer", "password": "wrong"}, expect=401)
+        code, res = call("POST", "/login", {"login": "designer", "password": "wrong"}, expect=429)
+        self.assertIn("попыток", res["error"])
+
+    def test_02_body_limits_and_invalid_json(self):
+        # 9 МБ > AFINA_MAX_BODY_BYTES (8 МБ) — 413 без чтения тела в обработчик.
+        # Отправляем только заголовок: сервер обязан ответить 413 ДО чтения тела.
+        # (urllib с 9 МБ телом может получить broken pipe, если сервер закрывает
+        # соединение раньше, чем клиент дописал тело — это гонка клиента, не сервера.)
+        conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
+        conn.putrequest("POST", API + "/login", skip_accept_encoding=True)
+        conn.putheader("Content-Length", str(9 * 1024 * 1024))
+        conn.putheader("Content-Type", "application/json")
+        conn.endheaders()
+        r = conn.getresponse()
+        self.assertEqual(r.status, 413)
+        r.read()
+        conn.close()
+
+        # Невалидный JSON — 400, а не обрыв соединения.
+        code, res = call("POST", "/login", None, expect=None) if False else (None, None)
+        req = urllib.request.Request(BASE + "/login", data=b"{not json", method="POST")
+        req.add_header("Content-Type", "application/json")
+        try:
+            urllib.request.urlopen(req, timeout=10)
+            self.fail("ожидался 400")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 400)
+
+    def test_03_negative_content_length_is_rejected(self):
+        conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
+        conn.putrequest("POST", API + "/login", skip_accept_encoding=True)
+        conn.putheader("Content-Length", "-1")
+        conn.putheader("Content-Type", "application/json")
+        conn.endheaders()
+        r = conn.getresponse()
+        self.assertEqual(r.status, 400)
+        r.read()
+        conn.close()
+
+    def test_03b_validation_errors_are_4xx(self):
+        # P2-02: мусорная телеметрия и произвольный статус — 400, не 500.
+        if not self.app.store.q("SELECT id FROM users WHERE login='validator'"):
+            self.app.store.register_user("validator", "p3", "Проектировщик")
+        dt = call("POST", "/login", {"login": "validator", "password": "p3"}, expect=200)[1]["token"]
+        call("POST", "/telemetry", {}, token=dt, expect=400)
+        call("POST", "/telemetry", {"object_id": "O", "metric": "rssi", "value": "NaN"}, token=dt, expect=400)
+        call("POST", "/telemetry", {"object_id": "O", "metric": "rssi", "value": 1.5, "ts": "2026-12-19T00:00:00Z"}, token=dt, expect=200)
+        z = call("POST", "/zam", {"title": "Валидация статуса"}, token=dt, expect=200)[1]
+        call("POST", f"/zam/{z['id']}/advance", {"to": "Произвольный"}, token=dt, expect=400)
+        # P2-12: client_id с другим телом — 409, а не молчаливый replay.
+        call("POST", "/calc", {"function": "RF-03", "client_id": "idem-1", "stations": [],
+                               "width_m": 100, "height_m": 100, "cell_m": 50}, token=dt, expect=202)
+        call("POST", "/calc", {"function": "RF-03", "client_id": "idem-1", "stations": [],
+                               "width_m": 200, "height_m": 100, "cell_m": 50}, token=dt, expect=409)
+
+    def test_04_client_escapes_registry_sinks(self):
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "client", "index.html"))
+        html = open(root, encoding="utf-8").read()
+        # Стоки реестров должны пропускать поля через esc(), а не конкатенировать сырое.
+        self.assertIn("esc(o.name)", html)
+        self.assertIn("esc(z.title)", html)
+        self.assertIn("esc(n.title)", html)
+        self.assertIn("esc(a.user_login)", html)
+        self.assertNotIn("'+o.name+'", html)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class QueuePersistenceRace(unittest.TestCase):
+    """P1-06: параллельные _save не должны терять queue.json (был общий .tmp)."""
+
+    def test_concurrent_save_is_atomic(self):
+        from afina.eng6.runner import CalcQueue
+        with tempfile.TemporaryDirectory() as td:
+            q = CalcQueue(persist_path=os.path.join(td, "queue.json"), workers=0)
+            q.submit("RF-03", {"stations": []})
+            errors = []
+
+            def writer():
+                try:
+                    for _ in range(40):
+                        q._save()
+                except Exception as e:  # noqa: BLE001 — тест фиксирует любой сбой
+                    errors.append(repr(e))
+
+            threads = [threading.Thread(target=writer) for _ in range(8)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual(errors, [])
+            data = json.load(open(os.path.join(td, "queue.json"), encoding="utf-8"))
+            self.assertEqual(len(data["jobs"]), 1)
+
+
+class HistoryVersioning(unittest.TestCase):
+    """P1-08: перезапись объекта не должна быть молчаливой — старая версия в history."""
+
+    def test_object_overwrite_is_recorded(self):
+        from afina.server.core import Store
+        with tempfile.TemporaryDirectory() as td:
+            st = Store(os.path.join(td, "h.db"))
+            st.x("INSERT INTO objects(id,project,class,name,x,y,attrs,created_by) VALUES(?,?,?,?,?,?,?,?)",
+                 ("O-1", "P", "COM", "old", 1, 2, "{}", "alice"))
+            self.assertTrue(st.record_history("objects", "O-1", "overwrite", "bob"))
+            st.x("INSERT OR REPLACE INTO objects(id,project,class,name,x,y,attrs,created_by) VALUES(?,?,?,?,?,?,?,?)",
+                 ("O-1", "P", "COM", "new", 9, 9, "{}", "bob"))
+            rows = st.q("SELECT * FROM history WHERE entity='objects' AND entity_id='O-1'")
+            self.assertEqual(len(rows), 1)
+            old = json.loads(rows[0]["payload"])
+            self.assertEqual(old["name"], "old")
+            self.assertEqual(old["created_by"], "alice")
+            self.assertEqual(rows[0]["actor"], "bob")

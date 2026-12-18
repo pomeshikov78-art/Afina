@@ -72,7 +72,10 @@ metadata:
   namespace: eng6
   labels: { app: eng6-plan, component: api }
 spec:
-  replicas: 2
+  # P1-12: TaskStore хранится в памяти процесса. При replicas>1 запрос
+  # GET /tasks/{id} может попасть в реплику без задачи. До перехода на
+  # общий store (Redis/PostgreSQL) — ровно одна реплика.
+  replicas: 1
   revisionHistoryLimit: 3
   strategy:
     type: RollingUpdate
@@ -164,8 +167,9 @@ metadata:
   namespace: eng6
 spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: eng6-plan }
-  minReplicas: 2
-  maxReplicas: 8
+  # P1-12: масштабирование выше 1 запрещено, пока TaskStore не общий.
+  minReplicas: 1
+  maxReplicas: 1
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }

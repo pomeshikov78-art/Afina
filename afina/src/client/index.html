@@ -82,6 +82,7 @@
     <div class="logo">✦ АФИНА · рабочий клиент</div>
     <div class="tabs" id="tabs">
       <button data-v="scene" class="on">Сцена · RF-03</button>
+      <button data-v="plan">Планирование · PLAN-01</button>
       <button data-v="gl">3D · WebGL</button>
       <button data-v="catalog">Каталог КСИМ-ДД</button>
       <button data-v="registry">Реестры</button>
@@ -119,6 +120,19 @@
           <button class="btn" onclick="clearBS()">Очистить БС</button>
           <span id="calcStatus" style="color:var(--dim)">БС: 0</span>
         </div>
+      </div>
+    </div>
+    <!-- ПЛАНИРОВАНИЕ PLAN-01 (P0-01: продукт, а не отдельный стенд) -->
+    <div class="view" id="view-plan">
+      <div class="panel" style="margin:10px;padding:12px;max-width:980px">
+        <b>PLAN-01 · планирование связи через мост ENG6-PLAN (⇶ очередь платформы)</b><br>
+        <span style="color:var(--dim);font-size:11px">Контракт ENG6-PLAN — текстом ниже. Результат: паспорт, таблицы К-03, аудит-леджер; при недоступности моста задание завершается ошибкой, а не подменой.</span>
+        <textarea id="planReq" spellcheck="false" style="width:100%;height:150px;margin-top:8px;font:10.5px/1.45 monospace;background:var(--panel2);color:var(--txt);border:1px solid var(--line2);border-radius:6px;padding:8px">{"meta":{"name":"Демо PLAN-01"},"environment":{"clutterType":"open","weather":{"rainRateMmHr":0,"temperatureC":15,"humidityPercent":60},"ionosphere":{"timeOfDay":12,"season":"equinox","solarActivity":"medium"},"terrain":{"source":"synth","amplitudeM":0}},"topology":{"nodes":[{"id":"cp","type":"cp","name":"КП","lat":55.75,"lng":37.62,"status":"active","parentId":null},{"id":"r1","type":"relay","name":"Ретранслятор","lat":55.79,"lng":37.67,"status":"active","parentId":"cp"},{"id":"co","type":"radio","name":"Рота","lat":55.72,"lng":37.57,"status":"active","parentId":"cp"}],"links":[{"id":"l1","from":"cp","to":"r1","type":"VHF","priority":2},{"id":"l2","from":"cp","to":"co","type":"VHF","priority":2}]},"demands":[{"id":"d1","from":"cp","to":"co","rateKbps":16,"maxDelayMs":150,"priority":1}],"fleet":[{"unitId":"PU-1","kind":"П-240И","nodeType":"cp","condition":"green","costDeploy":30,"deployTimeMin":45},{"unitId":"PU-2","kind":"Р-419Л1","nodeType":"relay","condition":"green","costDeploy":18,"deployTimeMin":25},{"unitId":"PU-3","kind":"Р-168-100К","nodeType":"radio","condition":"green","costDeploy":6,"deployTimeMin":10}],"constraints":{"budget":100,"minMarginDb":3,"maxDelayMs":250,"maxHops":6,"requireRedundancy":false,"physics":"fast"},"weights":{"cost":0.4,"delay":0.3,"survivability":0.2,"margin":0.1}}</textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="btn pri" onclick="runPlan01()">▶ PLAN-01 (⇶ очередь)</button>
+          <span id="planStatus" style="color:var(--dim);font-size:11px">мост: AFINA_ENG6_URL</span>
+        </div>
+        <div id="planOut" style="margin-top:8px"></div>
       </div>
     </div>
     <!-- 3D WEBGL -->
@@ -631,14 +645,14 @@ function drawScene(){
 function renderInsp(res){
   const p=res.passport;
   document.getElementById('insp').innerHTML=
-    '<div class="kv"><span>Функция</span><b>'+p.function+' · '+p.mode+' · '+p.level+'</b></div>'+
-    '<div class="kv"><span>Модель</span><b>'+p.model_id+' v'+p.model_version+'</b></div>'+
-    '<div class="kv"><span>Run ID</span><b class="mono">'+p.run_id+'</b></div>'+
-    '<div class="kv"><span>Хэш входов</span><b class="mono" style="font-size:9.5px">'+p.inputs_hash.slice(0,24)+'…</b></div>'+
-    '<div class="kv"><span>Покрытие ≥ '+res.threshold_dbm+' дБм</span><b style="color:var(--green)">'+res.coverage_pct+' %</b></div>'+
-    '<div class="kv"><span>Неопределённость (MOD-005)</span><b>данные ±'+p.uncertainty_db.data+' · числ. ±'+p.uncertainty_db.numeric+' · модель ±'+p.uncertainty_db.physical_model+' дБ</b></div>'+
-    '<div class="kv"><span>Среда</span><b style="font-size:10px">'+p.environment.backend+'</b></div>'+
-    '<div style="margin-top:8px;font-size:10.5px;color:var(--dim);line-height:1.6">Допущения: '+res.assumptions.join('; ')+'</div>'+
+    '<div class="kv"><span>Функция</span><b>'+esc(p.function)+' · '+esc(p.mode)+' · '+esc(p.level)+'</b></div>'+
+    '<div class="kv"><span>Модель</span><b>'+esc(p.model_id)+' v'+esc(p.model_version)+'</b></div>'+
+    '<div class="kv"><span>Run ID</span><b class="mono">'+esc(p.run_id)+'</b></div>'+
+    '<div class="kv"><span>Хэш входов</span><b class="mono" style="font-size:9.5px">'+esc(p.inputs_hash.slice(0,24))+'…</b></div>'+
+    '<div class="kv"><span>Покрытие ≥ '+esc(res.threshold_dbm)+' дБм</span><b style="color:var(--green)">'+esc(res.coverage_pct)+' %</b></div>'+
+    '<div class="kv"><span>Неопределённость (MOD-005)</span><b>данные ±'+esc(p.uncertainty_db.data)+' · числ. ±'+esc(p.uncertainty_db.numeric)+' · модель ±'+esc(p.uncertainty_db.physical_model)+' дБ</b></div>'+
+    '<div class="kv"><span>Среда</span><b style="font-size:10px">'+esc(p.environment.backend)+'</b></div>'+
+    '<div style="margin-top:8px;font-size:10.5px;color:var(--dim);line-height:1.6">Допущения: '+esc(res.assumptions.join('; '))+'</div>'+
     '<div style="margin-top:8px"><span class="st st-g">паспорт сформирован (ENG-001)</span> <span class="st st-c">сетка '+res.grid.length+'×'+res.grid[0].length+' (LOD отображения, расчёт 100 м)</span></div>';
 }
 async function loadQueue(){
@@ -652,10 +666,11 @@ async function loadCatalog(){
   try{
     const r=await api('GET','/catalog/equipment?q='+encodeURIComponent(q)+(from?'&from_year='+from:''));
     document.getElementById('eqBody').innerHTML=r.equipment.map(e=>{
-      const prog=(e.data_quality||'').includes('ПРОГНОЗ')||String(e.status_kind).includes('ПРОГНОЗ');
-      const st=prog?'<span class="st st-v">ПРОГНОЗ</span>':(e.status_kind==='эксплуатируется'?'<span class="st st-g">эксплуатируется</span>':e.status_kind==='снят с производства'?'<span class="st st-n">снят</span>':'<span class="st st-a">'+e.status_kind+'</span>');
-      const dq=e.data_quality.includes('ПРОГНОЗ')?'st-r':e.data_quality.includes('требует')?'st-a':'st-c';
-      return '<tr><td class="mono">'+e.id+'</td><td>'+e.name+'</td><td>'+e.maker+'</td><td>'+e.year_from+'–'+(e.year_to||'н.в.')+'</td><td class="mono">'+(e.bands||'—')+'</td><td>'+st+'</td><td><span class="st '+dq+'">'+e.data_quality+'</span></td></tr>';
+      const dqRaw=String(e.data_quality||'');
+      const prog=dqRaw.includes('ПРОГНОЗ')||String(e.status_kind||'').includes('ПРОГНОЗ');
+      const st=prog?'<span class="st st-v">ПРОГНОЗ</span>':(e.status_kind==='эксплуатируется'?'<span class="st st-g">эксплуатируется</span>':e.status_kind==='снят с производства'?'<span class="st st-n">снят</span>':'<span class="st st-a">'+esc(e.status_kind)+'</span>');
+      const dq=dqRaw.includes('ПРОГНОЗ')?'st-r':dqRaw.includes('требует')?'st-a':'st-c';
+      return '<tr><td class="mono">'+esc(e.id)+'</td><td>'+esc(e.name)+'</td><td>'+esc(e.maker)+'</td><td>'+esc(e.year_from)+'–'+esc(e.year_to||'н.в.')+'</td><td class="mono">'+esc(e.bands||'—')+'</td><td>'+st+'</td><td><span class="st '+dq+'">'+esc(dqRaw)+'</span></td></tr>';
     }).join('')||'<tr><td colspan="7" style="color:var(--dim)">ничего не найдено</td></tr>';
   }catch(e){toast('Каталог: '+e.message,'err');}
 }
@@ -664,7 +679,7 @@ async function loadCatalog(){
 /* ---------- РЕЕСТРЫ ---------- */
 async function loadObjects(){
   try{const r=await api('GET','/objects');
-    document.getElementById('objBody').innerHTML=r.objects.map(o=>'<tr><td class="mono">'+o.id+'</td><td>'+o.class+'</td><td>'+o.name+'</td><td class="mono">'+Math.round(o.x)+' / '+Math.round(o.y)+'</td><td><span class="st st-n">'+o.ts_code+'</span></td><td>'+o.dat_status+'</td><td>'+o.source+'</td></tr>').join('')||'<tr><td colspan="7" style="color:var(--dim)">пусто</td></tr>';
+    document.getElementById('objBody').innerHTML=r.objects.map(o=>'<tr><td class="mono">'+esc(o.id)+'</td><td>'+esc(o.class)+'</td><td>'+esc(o.name)+'</td><td class="mono">'+esc(Math.round(o.x))+' / '+esc(Math.round(o.y))+'</td><td><span class="st st-n">'+esc(o.ts_code)+'</span></td><td>'+esc(o.dat_status)+'</td><td>'+esc(o.source)+'</td></tr>').join('')||'<tr><td colspan="7" style="color:var(--dim)">пусто</td></tr>';
   }catch(e){toast('Реестр: '+e.message,'err');}
 }
 async function exportObjects(){
@@ -677,7 +692,11 @@ async function exportObjects(){
 const ZCH=['Предложено','Устранено','Проверено','Согласовано','Закрыто'];
 async function loadZam(){
   try{const r=await api('GET','/zam');
-    document.getElementById('zamBody').innerHTML=r.zam.map(z=>'<tr><td class="mono">'+z.id+'</td><td>'+z.title+'</td><td>'+z.crit+'</td><td><span class="st '+(z.status==='Закрыто'?'st-g':z.status==='Согласовано'?'st-v':'st-a')+'">'+z.status+'</span></td><td>'+(z.status!=='Закрыто'?'<button class="btn" onclick="advZam(\''+z.id+'\',\''+ZCH[Math.min(ZCH.indexOf(z.status)+1,4)]+'\')">→ '+ZCH[Math.min(ZCH.indexOf(z.status)+1,4)]+'</button>':'—')+'</td></tr>').join('')||'<tr><td colspan="5" style="color:var(--dim)">пусто</td></tr>';
+    document.getElementById('zamBody').innerHTML=r.zam.map(z=>{
+      const next=ZCH[Math.min(Math.max(0,ZCH.indexOf(z.status))+1,4)];
+      const btn=z.status!=='Закрыто'?'<button class="btn" data-id="'+esc(z.id)+'" data-to="'+esc(next)+'" onclick="advZam(this.dataset.id,this.dataset.to)">→ '+esc(next)+'</button>':'—';
+      return '<tr><td class="mono">'+esc(z.id)+'</td><td>'+esc(z.title)+'</td><td>'+esc(z.crit)+'</td><td><span class="st '+(z.status==='Закрыто'?'st-g':z.status==='Согласовано'?'st-v':'st-a')+'">'+esc(z.status)+'</span></td><td>'+btn+'</td></tr>';
+    }).join('')||'<tr><td colspan="5" style="color:var(--dim)">пусто</td></tr>';
   }catch(e){}
 }
 async function advZam(id,to){
@@ -699,9 +718,9 @@ async function loadNtf(){
   try{const r=await api('GET','/notifications');
     document.getElementById('ntfBody').innerHTML=r.notifications.map(n=>
       '<div style="padding:9px 13px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">'+
-      '<div style="flex:1"><b>'+n.title+'</b><div style="color:var(--dim);font-size:10.5px">'+(n.body||'')+'</div>'+
+      '<div style="flex:1"><b>'+esc(n.title)+'</b><div style="color:var(--dim);font-size:10.5px">'+esc(n.body||'')+'</div>'+
       '<div style="margin-top:4px;display:flex;gap:3px">'+LC.map(s=>'<span class="st '+(LC.indexOf(s)<LC.indexOf(n.status)?'st-g':s===n.status?'st-v':'st-n')+'" style="font-size:8px">'+s+'</span>').join('')+'</div></div>'+
-      (n.status!=='Закрыто'?'<button class="btn" onclick="advNtf('+n.id+')">→ '+LC[Math.min(LC.indexOf(n.status)+1,6)]+'</button>':'<span class="st st-g">Закрыто</span>')+
+      (n.status!=='Закрыто'?'<button class="btn" data-id="'+esc(n.id)+'" onclick="advNtf(this.dataset.id)">→ '+LC[Math.min(Math.max(0,LC.indexOf(n.status))+1,6)]+'</button>':'<span class="st st-g">Закрыто</span>')+
       '</div>').join('')||'<div style="padding:14px;color:var(--dim)">пусто</div>';
   }catch(e){toast('Уведомления: '+e.message,'err');}
 }
@@ -710,8 +729,10 @@ async function advNtf(id){try{await api('POST','/notifications/'+id+'/advance',{
 /* ---------- АУДИТ ---------- */
 async function loadAudit(){
   try{const r=await api('GET','/audit?limit=60');
-    document.getElementById('audBody').innerHTML=r.audit.map(a=>
-      '<tr><td class="mono">'+new Date(a.ts*1000).toLocaleTimeString('ru-RU')+'</td><td>'+a.user_login+' <span style="color:var(--dim)">('+a.role+')</span></td><td>'+a.action+'</td><td class="mono">'+(a.object||'')+'</td><td style="'+/ОТКАЗ|неуспеш/i.test(a.action+a.result)?'color:var(--red)':''+'">'+a.result+'</td></tr>').join('');
+    document.getElementById('audBody').innerHTML=r.audit.map(a=>{
+      const bad=/ОТКАЗ|неуспеш/i.test(String(a.action||'')+String(a.result||''));
+      return '<tr><td class="mono">'+esc(new Date(a.ts*1000).toLocaleTimeString('ru-RU'))+'</td><td>'+esc(a.user_login)+' <span style="color:var(--dim)">('+esc(a.role)+')</span></td><td>'+esc(a.action)+'</td><td class="mono">'+esc(a.object||'')+'</td><td style="'+(bad?'color:var(--red)':'')+'">'+esc(a.result)+'</td></tr>';
+    }).join('');
   }catch(e){toast('Аудит: '+e.message+' (требуется роль с audit_read)','err');}
 }
 async function verifyAudit(){
@@ -726,17 +747,17 @@ function addAI(cls,html){const d=document.createElement('div');d.className=cls;d
 async function askAI(){
   const q=document.getElementById('aiQ').value.trim();if(!q)return;
   document.getElementById('aiQ').value='';
-  addAI('msg u',q.replace(/</g,'&lt;'));
+  addAI('msg u',esc(q));
   addAI('msg a','<span style="color:var(--dim)">анализирую локальный индекс…</span>');
   try{
     const r=await api('POST','/ai/ask',{q});
     document.getElementById('aiChat').lastChild.remove();
-    let h=(r.answer||'').replace(/</g,'&lt;').replace(/\n/g,'<br>');
+    let h=esc(r.answer||'').replace(/\n/g,'<br>');
     if(r.status==='disabled')h='<b style="color:var(--amber)">ИИ-слой отключён (AI-003)</b> — ГИС и расчёты работают штатно.';
-    if(r.sources&&r.sources.length)h+='<div class="src"><b style="width:100%;font-size:8.5px;color:var(--dim)">ИСТОЧНИКИ</b>'+r.sources.map(s=>'<span class="sref">'+s.doc+' · '+s.section+' · '+s.score+'</span>').join('')+'</div>';
-    if(r.limitations&&r.limitations.length)h+='<div class="lim"><b>Ограничения:</b> '+r.limitations.join('; ')+'</div>';
+    if(r.sources&&r.sources.length)h+='<div class="src"><b style="width:100%;font-size:8.5px;color:var(--dim)">ИСТОЧНИКИ</b>'+r.sources.map(s=>'<span class="sref">'+esc(s.doc)+' · '+esc(s.section)+' · '+esc(s.score)+'</span>').join('')+'</div>';
+    if(r.limitations&&r.limitations.length)h+='<div class="lim"><b>Ограничения:</b> '+esc(r.limitations.join('; '))+'</div>';
     addAI('msg a',h);
-  }catch(e){document.getElementById('aiChat').lastChild.remove();addAI('msg a','<b style="color:var(--red)">Ошибка ИИ-запроса:</b> '+e.message);}
+  }catch(e){document.getElementById('aiChat').lastChild.remove();addAI('msg a','<b style="color:var(--red)">Ошибка ИИ-запроса:</b> '+esc(e.message));}
 }
 
 /* ---------- ЖИЗНЕННЫЙ ЦИКЛ G3 ---------- */
@@ -755,7 +776,7 @@ async function showTwin(){
        (r.layers||[]).map(l=>'<tr><td>'+esc(l.layer)+'</td><td class="mono">'+esc(l.version||'—')+'</td><td><span class="st '+(l.filled?'st-g':'st-n')+'">'+esc(l.status)+'</span></td></tr>').join('')+'</tbody></table>';
     const obs=(r.observed||{}).observed||{};const ks=Object.keys(obs);
     h+='<div style="margin-top:6px;font-size:10.5px"><b>Наблюдаемое состояние</b> <span style="color:var(--dim)">(DGT-002: базовая конфигурация не изменяется)</span>: '+
-       (ks.length?ks.map(k=>'<span class="chip">'+esc(k)+': <b>'+obs[k].value+'</b></span>').join(' '):'<span style="color:var(--dim)">нет наблюдений — состояние «не измерено», НЕ ноль (EQP-001)</span>')+'</div>';
+       (ks.length?ks.map(k=>'<span class="chip">'+esc(k)+': <b>'+esc(obs[k].value)+'</b></span>').join(' '):'<span style="color:var(--dim)">нет наблюдений — состояние «не измерено», НЕ ноль (EQP-001)</span>')+'</div>';
     document.getElementById('twOut').innerHTML=h;
   }catch(e){document.getElementById('twOut').innerHTML='<span style="color:var(--red)">'+esc(e.message)+'</span>';}
 }
@@ -798,7 +819,7 @@ async function loadChanges(){
     document.getElementById('crBody').innerHTML=r.changes.map(c=>{
       const i=CRCH.indexOf(c.status);const nxt=i<3?CRCH[i+1]:null;
       const aff=(c.affected&&c.affected.counts)?Object.entries(c.affected.counts).map(([k,v])=>k+':'+v).join(', '):'—';
-      return '<tr><td class="mono">'+esc(c.id)+'</td><td>'+esc(c.title)+'</td><td><span class="st '+(c.status==='Утверждено'?'st-g':'st-a')+'">'+esc(c.status)+'</span></td><td style="font-size:10px">'+esc(aff)+'</td><td class="mono" style="font-size:10px">'+esc(c.version_new||'—')+'</td><td>'+(nxt?'<button class="btn" onclick="advanceCR(\''+c.id+'\')">→ '+nxt+'</button>':'—')+'</td></tr>';
+      return '<tr><td class="mono">'+esc(c.id)+'</td><td>'+esc(c.title)+'</td><td><span class="st '+(c.status==='Утверждено'?'st-g':'st-a')+'">'+esc(c.status)+'</span></td><td style="font-size:10px">'+esc(aff)+'</td><td class="mono" style="font-size:10px">'+esc(c.version_new||'—')+'</td><td>'+(nxt?'<button class="btn" data-cid="'+esc(c.id)+'" onclick="advanceCR(this.dataset.cid)">→ '+nxt+'</button>':'—')+'</td></tr>';
     }).join('')||'<tr><td colspan="6" style="color:var(--dim)">изменений нет</td></tr>';
   }catch(e){}
 }
@@ -848,7 +869,7 @@ async function loadConflicts(){
     document.getElementById('cfBody').innerHTML=r.conflicts.map(c=>{
       const vals=c.values.map(v=>esc(v.source_id)+'='+esc(v.value)).join(' | ');
       const act=c.status==='КОНФЛИКТ'
-        ?'<span class="row"><input id="w_'+c.id+'" placeholder="источник-победитель" style="width:110px"><input id="b_'+c.id+'" placeholder="основание" style="width:130px"><button class="btn" onclick="resolveConflict(\''+c.id+'\')">Решить</button></span>'
+        ?'<span class="row"><input id="w_'+esc(c.id)+'" placeholder="источник-победитель" style="width:110px"><input id="b_'+esc(c.id)+'" placeholder="основание" style="width:130px"><button class="btn" data-cid="'+esc(c.id)+'" onclick="resolveConflict(this.dataset.cid)">Решить</button></span>'
         :'<span style="font-size:10px;color:var(--dim)">'+esc(c.resolution||'')+' · '+esc(c.resolved_by||'')+'<br>'+esc(c.basis||'')+'</span>';
       return '<tr><td class="mono">'+esc(c.id)+'</td><td class="mono">'+esc(c.object_id)+'.'+esc(c.field)+'</td><td class="mono" style="font-size:10px">'+vals+'</td><td><span class="st '+(c.status==='РЕШЕНО'?'st-g':'st-a')+'">'+esc(c.status)+'</span></td><td>'+act+'</td></tr>';
     }).join('')||'<tr><td colspan="5" style="color:var(--dim)">конфликтов нет</td></tr>';
@@ -943,7 +964,7 @@ async function loadScenarios(){
       '<td class="mono" style="font-size:9.5px">'+esc(JSON.stringify(x.params))+'</td>'+
       '<td><span class="st st-a">'+esc(x.marked)+'</span></td>'+
       '<td>'+(x.validated?'<span class="st st-g">проверен</span>':'<span class="st">нет</span>')+'</td>'+
-      '<td>'+(x.validated?'':'<button class="btn" onclick="validateSc(\''+x.id+'\')">Проверить (verify)</button>')+'</td></tr>').join('')
+      '<td>'+(x.validated?'':'<button class="btn" data-sid="'+esc(x.id)+'" onclick="validateSc(this.dataset.sid)">Проверить (verify)</button>')+'</td></tr>').join('')
       ||'<tr><td colspan="7" style="color:var(--dim)">сценариев нет</td></tr>';
   }catch(e){}
 }
@@ -1002,6 +1023,28 @@ async function runCosim(){
     });
   }catch(e){toast('COSIM-01: '+e.message,'err');}
 }
+async function runPlan01(){
+  let request;
+  try{request=JSON.parse(document.getElementById('planReq').value);}
+  catch(e){return toast('Контракт PLAN-01 — не JSON','err');}
+  document.getElementById('planStatus').textContent='постановка в очередь…';
+  try{
+    const {job_id}=await api('POST','/calc',{function:'PLAN-01',request});
+    document.getElementById('planStatus').textContent='задание '+job_id+' в очереди';
+    pollCalc(job_id,res=>{
+      const p=res.passport||{};
+      let h='<div class="row"><span class="st st-g">'+esc(res.status||'—')+'</span><span class="st">грейд '+esc(res.grade||'—')+'</span>'
+        +'<b>makespan: '+esc(res.makespan_min==null?'—':res.makespan_min)+' мин</b>'
+        +'<span style="font-size:10.5px;color:var(--dim)">паспорт '+esc(p.run_id||'—')+' · audit seq '+esc(res.audit_seq==null?'—':res.audit_seq)+'</span></div>';
+      if(res.anchors)h+='<div style="font-size:10px;color:var(--dim);margin-top:3px">якорь аудита: '+esc(JSON.stringify(res.anchors))+'</div>';
+      const t=res.tables||{};
+      h+='<div style="font-size:10.5px;margin-top:4px">К-03: объектов '+esc(t.map_object==null?'—':t.map_object)+' · линий '+esc(t.link_line==null?'—':t.link_line)+' · маршрутов '+esc(t.route==null?'—':t.route)+' · замечаний '+esc(t.issues==null?'—':t.issues)+'</div>';
+      h+='<pre style="max-height:260px;overflow:auto;font-size:9.5px;background:var(--panel2);padding:8px;border-radius:6px">'+esc(JSON.stringify(res,null,1).slice(0,12000))+'</pre>';
+      document.getElementById('planOut').innerHTML=h;
+      document.getElementById('planStatus').textContent='готово';
+    });
+  }catch(e){document.getElementById('planStatus').textContent='ошибка';toast('PLAN-01: '+e.message,'err');}
+}
 async function demoTrain(){
   try{
     const r=await api('POST','/surrogate/demo_train',{model_key:'OKUMURA_HATA'});
@@ -1043,10 +1086,10 @@ async function vtLoadStages(){
     document.getElementById('vtStageBody').innerHTML=r.stages.map(st=>{
       const d=st.dimensions;
       const dims=['изделие','документация','испытания','комплект'].map(k=>
-        '<button class="btn" style="padding:1px 5px;font-size:9px;'+(d[k]?'border-color:var(--green);color:var(--green)':'')+'" onclick="vtMark(\''+st.id+'\',\''+k+'\','+!d[k]+')">'+(d[k]?'✔ ':'')+esc(k)+'</button>').join(' ');
+        '<button class="btn" style="padding:1px 5px;font-size:9px;'+(d[k]?'border-color:var(--green);color:var(--green)':'')+'" data-sid="'+esc(st.id)+'" data-dim="'+esc(k)+'" data-val="'+(!d[k]?'1':'0')+'" onclick="vtMark(this.dataset.sid,this.dataset.dim,this.dataset.val===\'1\')">'+(d[k]?'✔ ':'')+esc(k)+'</button>').join(' ');
       const act=st.status==='Закрыт решением комиссии'
         ?'<span class="st st-g">комиссия: '+esc(st.commission_by||'')+'</span>'
-        :'<button class="btn" onclick="vtCommission(\''+st.id+'\')">Решение комиссии</button>'+(st.overdue?' <span class="st st-a">просрочен</span>':'');
+        :'<button class="btn" data-sid="'+esc(st.id)+'" onclick="vtCommission(this.dataset.sid)">Решение комиссии</button>'+(st.overdue?' <span class="st st-a">просрочен</span>':'');
       return '<tr><td class="mono">'+esc(st.id)+'<br><span style="font-size:9.5px;color:var(--dim)">'+esc(st.title||'')+'</span></td><td>'+dims+'</td><td><span class="st '+(st.status==='Открыт'?'st-a':'st-c')+'">'+esc(st.status)+'</span></td><td>'+act+'</td></tr>';
     }).join('')||'<tr><td colspan="4" style="color:var(--dim)">этапов нет</td></tr>';
   }catch(e){}

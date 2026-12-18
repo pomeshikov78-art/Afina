@@ -9,35 +9,55 @@
  *  • кольцевой буфер в памяти — быстрый GET /api/v1/audit без чтения диска;
  *  • входные данные НЕ логируются целиком (только SHA-256 канонического JSON,
  *    размер и размеры графа) — это и требование режима, и защита от раздувания;
- *  • запись асинхронная (write stream), отказ диска не останавливает расчёты,
- *    но фиксируется счётчиком eng6_audit_write_errors_total.
+ *  • запись синхронная с fsync (P2-08): событие не теряется при падении процесса;
+ *  • ротация по ENG6_AUDIT_MAX_BYTES с архивами .1…N (P2-08).
  */
-import { createWriteStream, mkdirSync } from 'node:fs';
+import {
+  closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, statSync, writeSync,
+} from 'node:fs';
 import path from 'node:path';
 import { config } from './config.mjs';
 import { canonicalHash } from '../core/validate.mjs';
 
-let stream = null;
+let fd = null;
+let writtenBytes = 0;
 let writeErrors = 0;
 const ring = [];
 let ringPos = 0;
 
-function ensureStream() {
-  if (stream || !config.audit.enabled) return stream;
-  try {
-    mkdirSync(path.dirname(config.audit.file), { recursive: true });
-    stream = createWriteStream(config.audit.file, { flags: 'a', encoding: 'utf8' });
-    stream.on('error', (err) => {
-      writeErrors++;
-      stream = null;
-      process.emitWarning?.(`audit: ошибка записи журнала: ${err.message}`);
-    });
-  } catch (err) {
-    writeErrors++;
-    process.emitWarning?.(`audit: не удалось открыть журнал ${config.audit.file}: ${err.message}`);
-    stream = null;
+function ensureDir() {
+  mkdirSync(path.dirname(config.audit.file), { recursive: true });
+}
+
+function ensureFd() {
+  if (fd !== null) return fd;
+  ensureDir();
+  fd = openSync(config.audit.file, 'a');
+  writtenBytes = existsSync(config.audit.file) ? statSync(config.audit.file).size : 0;
+  return fd;
+}
+
+function closeFd() {
+  if (fd !== null) {
+    try { closeSync(fd); } catch { /* уже закрыт */ }
+    fd = null;
   }
-  return stream;
+}
+
+/** Сдвиг архивов: audit.ndjson → .1 → .2 …; старейший удаляется. */
+function rotate() {
+  closeFd();
+  for (let i = config.audit.maxFiles - 1; i >= 1; i--) {
+    const src = `${config.audit.file}.${i}`;
+    const dst = `${config.audit.file}.${i + 1}`;
+    if (existsSync(src)) {
+      try { renameSync(src, dst); } catch { /* конкурент/нет прав — не рвём расчёт */ }
+    }
+  }
+  if (existsSync(config.audit.file)) {
+    try { renameSync(config.audit.file, `${config.audit.file}.1`); } catch { /* см. выше */ }
+  }
+  writtenBytes = 0;
 }
 
 /**
@@ -81,13 +101,21 @@ export function logAudit(rec) {
   else delete entry.payload;
   ring.push(entry);
   if (ring.length > config.audit.ringSize) ring.shift();
-  const s = ensureStream();
-  if (s) {
-    try {
-      s.write(JSON.stringify(entry) + '\n');
-    } catch {
-      writeErrors++;
-    }
+  if (!config.audit.enabled) return entry;
+  const line = JSON.stringify(entry) + '\n';
+  const bytes = Buffer.byteLength(line);
+  try {
+    ensureFd();
+    if (writtenBytes + bytes > config.audit.maxBytes) rotate();
+    ensureFd();
+    writeSync(fd, line);
+    // fsync: событие аудита не должно исчезнуть при внезапном падении.
+    fsyncSync(fd);
+    writtenBytes += bytes;
+  } catch (err) {
+    writeErrors++;
+    closeFd();
+    process.emitWarning?.(`audit: ошибка записи журнала: ${err.message}`);
   }
   return entry;
 }
@@ -106,16 +134,16 @@ export function queryAudit({ limit = 50, requestId = null, actor = null, status 
 }
 
 export function auditStats() {
-  return { ringSize: ring.length, ringCapacity: config.audit.ringSize, file: config.audit.file, writeErrors, enabled: config.audit.enabled };
+  return {
+    ringSize: ring.length, ringCapacity: config.audit.ringSize, file: config.audit.file,
+    writeErrors, enabled: config.audit.enabled, writtenBytes, maxBytes: config.audit.maxBytes,
+    maxFiles: config.audit.maxFiles,
+  };
 }
 
 void ringPos;
 
 /** Закрыть журнал (graceful shutdown). */
 export async function closeAudit() {
-  return new Promise((resolve) => {
-    if (!stream) return resolve();
-    stream.end(() => resolve());
-    stream = null;
-  });
+  closeFd();
 }

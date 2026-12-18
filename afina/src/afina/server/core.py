@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS telemetry(id INTEGER PRIMARY KEY AUTOINCREMENT, objec
   metric TEXT, value REAL, quality TEXT DEFAULT 'наблюдение');
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, user_login TEXT,
   role TEXT, action TEXT, object TEXT, class TEXT, result TEXT, prev_hash TEXT, hash TEXT);
+CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL, entity TEXT,
+  entity_id TEXT, action TEXT, actor TEXT, payload TEXT);
 CREATE TABLE IF NOT EXISTS equipment(id TEXT PRIMARY KEY, class TEXT, name TEXT, maker TEXT, country TEXT,
   year_from INT, year_to INT, bands TEXT, power_w REAL, sensitivity_dbm REAL, sens_state TEXT,
   status_kind TEXT, data_quality TEXT, source TEXT, attrs TEXT);
@@ -73,15 +75,23 @@ CREATE TABLE IF NOT EXISTS game_awards(id INTEGER PRIMARY KEY AUTOINCREMENT, use
 
 # RBAC-матрица (Приложение Н, G0.4)
 ROLE_OPS = {
- "Проектировщик": {"read", "edit_models", "run_calc", "import", "export_limited", "tasks"},
- "Инженер-расчётчик": {"read", "run_calc", "edit_models_cond", "export_limited", "import", "tasks"},
- "Инженер-верификатор": {"read", "run_calc_cond", "verify", "audit_read", "export_limited"},
- "ГИС-аналитик": {"read", "import", "gis_edit", "export_limited"},
- "Администратор данных": {"read", "dict_edit", "migrate", "import", "audit_read"},
- "Руководитель программы": {"read", "assign", "audit_read", "export_limited"},
- "Уполномоченный утверждающий": {"read", "approve", "baseline_fix", "zam_approve", "audit_read", "export_limited"},
+ # Отдельные операции для каждого мутирующего маршрута: нельзя оставлять
+ # op="read" по умолчанию, иначе Аудитор получает право менять данные (P1-02).
+ "Проектировщик": {"read", "edit_models", "run_calc", "import", "export_limited", "tasks",
+                    "zam_advance", "change_advance", "telemetry_write", "notification_advance", "conflict_resolve"},
+ "Инженер-расчётчик": {"read", "run_calc", "edit_models_cond", "export_limited", "import", "tasks",
+                        "zam_advance", "change_advance", "telemetry_write", "notification_advance"},
+ "Инженер-верификатор": {"read", "run_calc_cond", "verify", "audit_read", "export_limited",
+                          "zam_advance", "notification_advance"},
+ "ГИС-аналитик": {"read", "import", "gis_edit", "export_limited", "telemetry_write", "notification_advance"},
+ "Администратор данных": {"read", "dict_edit", "migrate", "import", "audit_read",
+                           "conflict_resolve", "notification_advance"},
+ "Руководитель программы": {"read", "assign", "audit_read", "export_limited",
+                             "change_advance", "notification_advance"},
+ "Уполномоченный утверждающий": {"read", "approve", "baseline_fix", "zam_approve", "audit_read", "export_limited",
+                                  "zam_advance", "change_advance", "conflict_resolve", "notification_advance"},
  "Аудитор": {"read", "audit_read"},
- "Администратор системы": {"read", "deploy", "audit_read", "audit_rotate"},
+ "Администратор системы": {"read", "deploy", "audit_read", "audit_rotate", "notification_advance"},
 }
 
 
@@ -114,6 +124,13 @@ class Store:
         self._lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        # P2-03/целостность: WAL + busy_timeout + FK — несколько потоков
+        # http.server пишут в один SQLite; без busy_timeout возможны
+        # «database is locked» и потеря аудита при параллельных запросах.
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(SCHEMA)
         self.db.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('schema',?)", (SCHEMA_VERSION,))
         if not self._meta("secret"):
@@ -136,6 +153,24 @@ class Store:
             cur = self.db.execute(sql, args)
             self.db.commit()
             return cur.lastrowid
+
+    _HISTORY_TABLES = {"objects": ("id",), "zam": ("id",), "vt_tests": ("id",)}
+
+    def record_history(self, entity: str, entity_id, action: str, actor: str = "-"):
+        """P1-08: перед INSERT OR REPLACE сохранить старую версию строки.
+
+        Таблица-источник — только из белого списка; payload — JSON со всеми
+        полями, поэтому восстановление не зависит от схемы на момент чтения.
+        """
+        if entity not in self._HISTORY_TABLES:
+            raise ValueError(f"history: неизвестная сущность {entity}")
+        rows = self.q(f"SELECT * FROM {entity} WHERE id=?", (entity_id,))
+        if not rows:
+            return False
+        self.x("INSERT INTO history(at,entity,entity_id,action,actor,payload) VALUES(?,?,?,?,?,?)",
+               (time.time(), entity, str(entity_id), action, actor,
+                json.dumps(rows[0], ensure_ascii=False, default=str)))
+        return True
 
     # ---------- пользователи / сессии ----------
     def register_user(self, login, password, role, display=None):
@@ -164,9 +199,32 @@ class Store:
     def session(self, token: Optional[str]):
         if not token:
             return None
+        # P2-06: подпись токена проверяется, а не только наличие строки в БД.
+        try:
+            raw, sig = token.rsplit(":", 1)
+            expected = CryptoProvider.sign(raw.encode(), bytes.fromhex(self._meta("secret")))
+            if not secrets.compare_digest(sig, expected):
+                return None
+        except (ValueError, TypeError):
+            return None
         rows = self.q("SELECT s.*, u.login, u.role, u.display FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?",
                       (token, time.time()))
         return dict(rows[0]) if rows else None
+
+    def logout(self, token: str) -> bool:
+        """Отзыв сессии: без него украденный токен живёт все 8 часов (P1-04)."""
+        if not token:
+            return False
+        with self._lock:
+            cur = self.db.execute("DELETE FROM sessions WHERE token=?", (token,))
+            self.db.commit()
+            return cur.rowcount > 0
+
+    def purge_expired_sessions(self) -> int:
+        with self._lock:
+            cur = self.db.execute("DELETE FROM sessions WHERE expires<=?", (time.time(),))
+            self.db.commit()
+            return cur.rowcount
 
     # ---------- RBAC ----------
     @staticmethod

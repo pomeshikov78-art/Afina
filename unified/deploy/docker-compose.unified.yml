@@ -22,12 +22,24 @@ services:
     environment:
       ENG6_ENV: development          # в проде: production + TLS (см. warning выше)
       ENG6_PORT: "8080"
-      ENG6_WORKERS: "2"
+      ENG6_WORKERS: "1"              # 1 ГБ RAM: один воркер, иначе OOM (P0-04)
+      ENG6_WORKER_HEAP_MB: "512"
       ENG6_MAX_QUEUE: "64"
+      ENG6_MAX_BODY_BYTES: "8388608"
+      ENG6_MAX_INFLIGHT_BYTES: "67108864"
+      ENG6_MAX_RESULT_BYTES: "16777216"
+      ENG6_AUDIT_FILE: /app/var/audit.ndjson
+    # Dockerfile CMD рассчитан на крупные узлы; в демо-профиле ограничиваем
+    # и куча родителя, чтобы 1 ГБ хватило на процесс + воркер + буферы.
+    command: ["node", "--max-old-space-size=512", "api/main.mjs"]
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
+    mem_limit: 1g
+    cpus: 2.0
     read_only: true
     tmpfs: [/tmp]
+    volumes:
+      - eng6-var:/app/var
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
@@ -48,8 +60,16 @@ services:
     image: afina/platform:1.0.0
     environment:
       AFINA_ENG6_URL: http://engine:8080   # мост unified/bridge (UNIF-01)
+      AFINA_BRIDGE_DIR: /app/unified/bridge
+      AFINA_MAX_BODY_BYTES: "8388608"
+      AFINA_MAX_QUEUE: "100"
+      AFINA_LOGIN_MAX_FAILS: "5"
+      AFINA_UNIFIED_AUDIT_FILE: /data/unified_audit.ndjson
+      # Первый администратор создаётся только с этим одноразовым токеном;
+      # без переменной compose не стартует (не оставляем bootstrap с любого IP).
+      AFINA_BOOTSTRAP_TOKEN: ${AFINA_BOOTSTRAP_TOKEN:?set AFINA_BOOTSTRAP_TOKEN}
     ports:
-      - "8470:8470"
+      - "127.0.0.1:8470:8470"
     volumes:
       - afina-data:/data
     read_only: true
@@ -66,19 +86,21 @@ services:
       - ./prometheus.unified.yml:/etc/prometheus/prometheus.yml:ro
       - ../../eng6-service/deploy/prometheus/rules:/etc/prometheus/rules:ro
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     depends_on: [engine]
 
   grafana:
     image: grafana/grafana:10.4.5
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: afina-demo   # в контуре заказчика — секрет из хранилища
+      # Пароль обязателен: без него compose не стартует (не оставляем демо-секрет).
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}
     volumes:
       - ../../eng6-service/deploy/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../../eng6-service/deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on: [prometheus]
 
 volumes:
   afina-data:
+  eng6-var:

@@ -12,6 +12,15 @@ UNIFIED="$(dirname "$HERE")"
 REPO="$(dirname "$UNIFIED")"
 VAR="$UNIFIED/var"
 mkdir -p "$VAR"
+# P3-03: простая ротация локальных логов (не даём им расти без предела).
+for log in engine.log platform.log; do
+  if [ -f "$VAR/$log" ]; then
+    size="$(stat -c%s "$VAR/$log" 2>/dev/null || echo 0)"
+    if [ "${size:-0}" -gt 10485760 ]; then
+      mv -f "$VAR/$log" "$VAR/$log.1"
+    fi
+  fi
+done
 
 ENGINE_PORT="${ENGINE_PORT:-8080}"
 PLATFORM_PORT="${PLATFORM_PORT:-8470}"

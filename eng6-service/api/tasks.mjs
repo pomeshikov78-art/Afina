@@ -23,6 +23,7 @@ export class TaskStore {
   constructor(opts = {}) {
     this.ttlMs = opts.ttlMs ?? config.pool.resultTtlMs;
     this.maxStored = opts.maxStoredResults ?? config.pool.maxStoredResults;
+    this.maxResultBytes = opts.maxResultBytes ?? config.pool.maxResultBytes;
     this.map = new Map(); // taskId → record (Map сохраняет порядок вставки = LRU)
     this.seq = 0;
   }
@@ -88,11 +89,24 @@ export class TaskStore {
   setResult(taskId, result) {
     const rec = this.map.get(taskId);
     if (!rec) return null;
-    rec.resultRef = result;
+    let bytes = 0;
     try {
-      rec.resultBytes = Buffer.byteLength(JSON.stringify(result));
+      bytes = Buffer.byteLength(JSON.stringify(result));
     } catch {
-      rec.resultBytes = 0;
+      bytes = 0;
+    }
+    rec.resultBytes = bytes;
+    // maxResultBytes раньше был объявлен, но нигде не проверялся. Хранить
+    // результат больше лимита нельзя: это прямой путь к OOM родительского
+    // процесса, даже если куча воркера ограничена.
+    if (this.maxResultBytes > 0 && bytes > this.maxResultBytes) {
+      rec.resultRef = null;
+      rec.resultTooLarge = true;
+      rec.resultExpired = false;
+    } else {
+      rec.resultRef = result;
+      rec.resultTooLarge = false;
+      rec.resultExpired = false;
     }
     this.evict();
     return rec;
@@ -104,6 +118,7 @@ export class TaskStore {
     if (!rec) return false;
     rec.resultRef = null;
     rec.resultBytes = 0;
+    rec.resultTooLarge = false;
     rec.resultExpired = true;
     return true;
   }

@@ -23,7 +23,12 @@ MOL_WGS84_TO_SK42 = {"dX": 23.57, "dY": -140.95, "dZ": -79.80}
 
 
 def utm_zone(lon_deg: float) -> int:
-    return int((lon_deg + 180) // 6) + 1
+    """Номер зоны UTM 1…60; невалидная долгота — ошибка, а не зона 61."""
+    if not isinstance(lon_deg, (int, float)) or not math.isfinite(lon_deg):
+        raise ValueError(f"долгота должна быть числом, получено {lon_deg!r}")
+    if not -180.0 <= lon_deg <= 180.0:
+        raise ValueError(f"долгота {lon_deg}° вне диапазона [-180, 180]")
+    return min(60, max(1, int((lon_deg + 180.0) // 6) + 1))
 
 
 def _series_en(a, f):
@@ -35,8 +40,18 @@ def _series_en(a, f):
 
 
 def latlon_to_utm(lat: float, lon: float, zone: Optional[int] = None, north: Optional[bool] = None) -> dict:
-    """WGS84 (градусы) → UTM (метры). Классические ряды Снайдера."""
+    """WGS84 (градусы) → UTM (метры). Классические ряды Снайдера.
+
+    Область применимости UTM — 80°S…84°N; за её пределами результат
+    недостоверен, поэтому отказ, а не «зона 61».
+    """
+    if not isinstance(lat, (int, float)) or not math.isfinite(lat) or not -80.0 <= lat <= 84.0:
+        raise ValueError(f"широта {lat!r}° вне области UTM [-80, 84]")
+    if not isinstance(lon, (int, float)) or not math.isfinite(lon) or not -180.0 <= lon <= 180.0:
+        raise ValueError(f"долгота {lon!r}° вне диапазона [-180, 180]")
     zone = zone or utm_zone(lon)
+    if not isinstance(zone, int) or not 1 <= zone <= 60:
+        raise ValueError(f"зона UTM {zone!r} вне диапазона 1…60")
     north = (lat >= 0) if north is None else north
     a, f = WGS84["a"], WGS84["f"]
     e2, ep2, n, A0 = _series_en(a, f)
@@ -62,6 +77,14 @@ def latlon_to_utm(lat: float, lon: float, zone: Optional[int] = None, north: Opt
 
 def utm_to_latlon(easting: float, northing: float, zone: int, north: bool = True) -> dict:
     """UTM (метры) → WGS84 (градусы), итеративное обращение."""
+    if not isinstance(zone, int) or not 1 <= zone <= 60:
+        raise ValueError(f"зона UTM {zone!r} вне диапазона 1…60")
+    if not math.isfinite(easting) or not math.isfinite(northing):
+        raise ValueError("координаты UTM должны быть конечными числами")
+    if not 0.0 <= easting <= 1_000_000.0:
+        raise ValueError(f"easting {easting} м вне диапазона 0…1 000 000")
+    if not 0.0 <= northing <= 10_000_000.0:
+        raise ValueError(f"northing {northing} м вне диапазона 0…10 000 000")
     a, f = WGS84["a"], WGS84["f"]
     e2 = f * (2 - f); ep2 = e2 / (1 - e2); k0 = 0.9996
     x = easting - 500000.0

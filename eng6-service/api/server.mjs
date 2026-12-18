@@ -21,6 +21,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { readFileSync, existsSync, statSync } from 'node:fs';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { config, assertConfig } from './config.mjs';
 import { M, render as renderMetrics, snapshot as metricsSnapshot } from './metrics.mjs';
@@ -32,6 +33,27 @@ import { requestId, clientId, apiKeyOf, actorOf, readBody, sendJson, sendText, s
 import { Eng6Planner, PLANNER_VERSION } from '../core/planner.mjs';
 import { loadEng6, conformance as runConformance } from '../core/eng6.mjs';
 import { LIMITS } from '../core/schema.mjs';
+
+const FIXED_METRIC_ROUTES = new Set([
+  'GET /healthz', 'GET /readyz', 'GET /metrics',
+  'GET /api/v1/meta', 'GET /api/v1/conformance', 'GET /api/v1/audit',
+  'GET /api/v1/tasks', 'POST /api/v1/plan/sync', 'POST /api/v1/plan/async',
+  'GET /', 'GET /index.html',
+]);
+
+/**
+ * Нормализация path-метки метрик. Сырой URL в label — cardinality-бомба:
+ * 300 случайных 404 раздували /metrics с 9 КБ до 570 КБ (P1-07).
+ * Всё, что не входит в фиксированный allowlist, сводится к __other__.
+ */
+export function normalizeMetricRoute(route) {
+  if (FIXED_METRIC_ROUTES.has(route)) return route;
+  const method = String(route).split(' ', 1)[0] || 'GET';
+  if (/^(GET|DELETE) \/api\/v1\/tasks\/[^/]+$/.test(route)) return `${method} /api/v1/tasks/{id}`;
+  if (route.startsWith('GET /api/v1/')) return 'GET /api/v1/__unknown__';
+  if (method === 'GET' || method === 'HEAD') return `${method} /__static__`;
+  return `${method} /__other__`;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -140,7 +162,7 @@ export class ApiServer {
 
   _finish(req, res, route, rid, started, statusCode, bytes) {
     const ms = Number(process.hrtime.bigint() - started) / 1e6;
-    const normalized = route.replace(/\/api\/v1\/tasks\/[^/]+/, '/api/v1/tasks/{id}');
+    const normalized = normalizeMetricRoute(route);
     M.requestsTotal.inc({ method: req.method, path: normalized, code: String(statusCode) });
     M.requestDuration.observe({ method: req.method, path: normalized }, ms);
     // заголовок можно выставить только до отправки; после writeHead — недопустимо
@@ -275,7 +297,20 @@ export class ApiServer {
   async _preparePlan(req, res, rid, mode) {
     if (!this._authorized(req, res, `POST ${req.url}`, rid, null, { admin: false })) return null;
     // оценка размера ДО чтения тела: Content-Length известен заранее
-    const declared = Number(req.headers['content-length'] || 0);
+    const declaredRaw = req.headers['content-length'];
+    const declared = Number(declaredRaw ?? 0);
+    // Отрицательный/нечисловой Content-Length нельзя отдавать в rfile.read():
+    // Node будет ждать EOF и удерживать сокет до requestTimeout (P2-05).
+    if (declaredRaw !== undefined && (!Number.isFinite(declared) || declared < 0)) {
+      sendError(res, 400, 'INVALID_CONTENT_LENGTH', 'Некорректный заголовок Content-Length');
+      logAudit({ event: 'invalid_content_length', mode, actor: actorOf(req), requestId: rid, declaredRaw: String(declaredRaw).slice(0, 64) });
+      return null;
+    }
+    if (Number.isFinite(declared) && declared > this.config.http.maxBodyBytes) {
+      sendError(res, 413, 'PAYLOAD_TOO_LARGE', `Тело запроса превышает лимит ${this.config.http.maxBodyBytes} байт`);
+      logAudit({ event: 'payload_too_large', mode, actor: actorOf(req), requestId: rid, declaredBytes: declared, limitBytes: this.config.http.maxBodyBytes });
+      return null;
+    }
     if (declared > 0 && this.inflightBytes + declared > this.maxInflightBytes) {
       M.memoryRejected.inc({ mode });
       sendError(
@@ -291,14 +326,22 @@ export class ApiServer {
     this.inflightBytes += buf.length;
     M.inflightBytes.set({}, this.inflightBytes);
     M.payloadBytes.observe({ mode }, buf.length);
+    // Единая точка освобождения: КАЖДЫЙ отказ после чтения тела обязан вернуть
+    // байты в счётчик, иначе серия invalid-запросов навсегда «занимает» лимит
+    // (P0-03: 8 × ~120 КБ → 503 при пустом реальном inflight).
+    const reject = () => {
+      this._releaseInflight(buf.length);
+      return null;
+    };
     if (buf.length === 0) {
       sendError(res, 400, 'EMPTY_BODY', 'Пустое тело запроса');
-      return null;
+      return reject();
     }
     let body;
     try {
       body = JSON.parse(buf.toString('utf8'));
     } catch (err) {
+      this._releaseInflight(buf.length);
       const e = Object.assign(new Error(`Тело запроса не является корректным JSON: ${err.message}`), { code: 'BODY_INVALID_JSON' });
       throw e;
     }
@@ -307,11 +350,11 @@ export class ApiServer {
       sendError(res, 422, pre.code, pre.message, pre.sizes || null);
       M.validationFailed.inc({ mode, code: pre.code });
       logAudit({ event: 'plan_rejected', mode, actor: actorOf(req), requestId: rid, code: pre.code, message: pre.message, sizes: pre.sizes });
-      return null;
+      return reject();
     }
     if (this.config.auth.requireRequestor && !req.headers['x-requestor']) {
       sendError(res, 400, 'REQUESTOR_REQUIRED', 'Требуется заголовок X-Requestor (кто запросил расчёт) — требование аудита');
-      return null;
+      return reject();
     }
     return { body, sizes: pre.sizes, bytes: buf.length, raw: buf.toString('utf8') };
   }
@@ -413,36 +456,51 @@ export class ApiServer {
       sendError(res, 429, 'RATE_LIMITED', `Превышен лимит ${rl.limit} запросов в ${Math.round(this.config.rateLimit.windowMs / 1000)} с`, { remaining: rl.remaining, resetMs: rl.resetMs }, { 'Retry-After': String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))) });
       return this._finish(req, res, route, rid, started, 429, 0);
     }
-    const st = this.pool.status();
-    if (st.queueLength >= st.maxQueue) {
-      M.queueRejected.inc({});
-      logAudit({ event: 'queue_full', mode: 'async', actor, requestId: rid, inputSha256: fp.sha256, sizes, queueLength: st.queueLength });
-      sendError(res, 429, 'QUEUE_FULL', `Очередь расчёта переполнена (${st.queueLength}/${st.maxQueue}). Задача не принята — повторите позже.`, { queueLength: st.queueLength, maxQueue: st.maxQueue, busy: st.busy, workers: st.workers }, { 'Retry-After': '10' });
-      return this._finish(req, res, route, rid, started, 429, 0);
+    const taskId = this.tasks.newId('plan');
+    const timeoutMs = Math.min(Number(body?.constraints?.timeLimitMs) > 0 ? Number(body.constraints.timeLimitMs) + 5000 : this.config.pool.taskTimeoutMs, this.config.pool.taskTimeoutMs);
+    // Сначала атомарно резервируем место в очереди, и только ПОСЛЕ этого отвечаем
+    // 202. Иначе проверка queueLength и отправка 202 расходятся по времени, и
+    // клиент получает 202 на задачу, которую pool отверг как QUEUE_FULL (P1-06).
+    const submitted = this.pool.trySubmit(taskId, body, { timeoutMs, rawJson: prepared.raw });
+    if (!submitted.ok) {
+      const err = submitted.error;
+      const st = this.pool.status();
+      // Запись задачи НЕ создаём: отказ не должен оставлять мусор в TaskStore.
+      logAudit({ event: 'queue_full', mode: 'async', taskId, actor, requestId: rid, inputSha256: fp.sha256, sizes, queueLength: st.queueLength, code: err.code || 'QUEUE_FULL' });
+      const httpCode = err.code === 'POOL_CLOSED' ? 503 : 429;
+      const headers = httpCode === 429 ? { 'Retry-After': String(Math.max(1, Math.ceil((err.retryAfterMs || 5000) / 1000))) } : {};
+      sendError(res, httpCode, err.code || 'QUEUE_FULL', String(err.message || err), { queueLength: st.queueLength, maxQueue: st.maxQueue, busy: st.busy, workers: st.workers }, headers);
+      return this._finish(req, res, route, rid, started, httpCode, 0);
     }
 
-    const taskId = this.tasks.newId('plan');
+    // Задача уже поставлена в очередь; запись создаём синхронно до следующего
+    // tick event loop, поэтому worker не успеет завершить её раньше записи.
     const rec = this.tasks.create({ taskId, actor, requestId: rid, endpoint: '/api/v1/plan/async', inputSha256: fp.sha256, inputBytes: bytes, nodes: sizes.nodes, links: sizes.links, demands: sizes.demands, mode: 'async' });
+    const st = this.pool.status();
     logAudit({ event: 'plan_queued', mode: 'async', taskId, actor, clientId: cid, requestId: rid, inputSha256: fp.sha256, inputBytes: bytes, sizes, queueLength: st.queueLength });
-
     // ответ 202 ДО завершения расчёта — клиент опрашивает GET /api/v1/tasks/{id}
     const out = sendJson(
       res,
       202,
-      { taskId, state: rec.state, statusUrl: `/api/v1/tasks/${taskId}`, cancelUrl: `/api/v1/tasks/${taskId}`, position: st.queueLength + 1, estimatedWaitMs: Math.round(((st.queueLength + 1) / Math.max(1, st.workers)) * 1000), inputSha256: fp.sha256, sizes, requestId: rid },
+      { taskId, state: rec.state, statusUrl: `/api/v1/tasks/${taskId}`, cancelUrl: `/api/v1/tasks/${taskId}`, position: Math.max(1, st.queueLength), estimatedWaitMs: Math.round((Math.max(1, st.queueLength) / Math.max(1, st.workers)) * 1000), inputSha256: fp.sha256, sizes, requestId: rid },
       { Location: `/api/v1/tasks/${taskId}` },
     );
     this._finish(req, res, route, rid, started, 202, out);
 
     // расчёт — уже после ответа клиенту
-    const timeoutMs = Math.min(Number(body?.constraints?.timeLimitMs) > 0 ? Number(body.constraints.timeLimitMs) + 5000 : this.config.pool.taskTimeoutMs, this.config.pool.taskTimeoutMs);
-    this.pool
-      .submit(taskId, body, { timeoutMs, rawJson: prepared.raw })
+    submitted.promise
       .then((r) => {
         const result = r.result;
         const waitMs = (r.queueWaitMs ?? 0) || Math.max(0, Date.now() - rec.queuedAt - r.computeMs);
+        const stored = this.tasks.setResult(taskId, result);
+        if (stored?.resultTooLarge) {
+          this.tasks.update(taskId, { state: TASK_STATE.FAILED, status: 'RESULT_TOO_LARGE', finishedAt: Date.now(), computeMs: round(r.computeMs), queueWaitMs: round(waitMs), durationMs: Date.now() - rec.createdAt, workerId: r.workerIdx, error: { code: 'RESULT_TOO_LARGE', message: `Результат ${stored.resultBytes} байт превышает лимит ${this.tasks.maxResultBytes}` } });
+          logAudit({ event: 'plan_failed', mode: 'async', taskId, actor, requestId: rid, inputSha256: fp.sha256, sizes, status: 'RESULT_TOO_LARGE', resultBytes: stored.resultBytes, limitBytes: this.tasks.maxResultBytes, computeMs: round(r.computeMs), queueWaitMs: round(waitMs), workerId: r.workerIdx });
+          M.planTotal.inc({ mode: 'async', status: 'RESULT_TOO_LARGE' });
+          M.resultBytes.observe({ mode: 'async' }, stored.resultBytes);
+          return;
+        }
         this.tasks.update(taskId, { state: TASK_STATE.SUCCEEDED, status: result?.status, startedAt: rec.startedAt || Date.now() - r.computeMs, finishedAt: Date.now(), computeMs: round(r.computeMs), queueWaitMs: round(waitMs), durationMs: Date.now() - rec.createdAt, workerId: r.workerIdx });
-        this.tasks.setResult(taskId, result);
         logAudit({ event: 'plan_finished', mode: 'async', taskId, actor, requestId: rid, inputSha256: fp.sha256, sizes, status: result?.status, computeMs: round(r.computeMs), queueWaitMs: round(waitMs), workerId: r.workerIdx, resultBytes: this.tasks.get(taskId)?.resultBytes || 0 });
         M.planTotal.inc({ mode: 'async', status: String(result?.status) });
         M.planDuration.observe({ mode: 'async' }, r.computeMs);
@@ -472,7 +530,13 @@ export class ApiServer {
       return true;
     }
     const key = apiKeyOf(req);
-    if (!key || !this.config.auth.apiKeys.includes(key)) {
+    const keyOk = (() => {
+      if (!key) return false;
+      const digest = (v) => createHash('sha256').update(String(v)).digest();
+      const kh = digest(key);
+      return this.config.auth.apiKeys.some((candidate) => timingSafeEqual(kh, digest(candidate)));
+    })();
+    if (!keyOk) {
       sendError(res, 401, 'UNAUTHORIZED', 'Требуется действительный API-ключ (Authorization: Bearer <key> или X-Api-Key)', null, { 'WWW-Authenticate': 'Bearer' });
       if (started !== null) this._finish(req, res, route, rid, started, 401, 0);
       return false;

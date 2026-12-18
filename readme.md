@@ -8,12 +8,15 @@
 
 | Раздел | Что это | Стек | Статус |
 |---|---|---|---|
-| [`afina/`](afina/) | **Линия A** — СПО «Афина NextGen»: платформа по ТЗ.АФИНА.11.0 (ГОСТ 34.602-2020) — ГИС, каталог средств связи 1940–2036, ОШС, цифровые двойники DT-0…5, RBAC, аудит-хэш-цепочка, ИИ-RAG, ВТ-профиль, геймификация, веб-клиент WebGL, демо-линия v1–v12 | Python 3.11, **stdlib-only** | Рубежи G0–G5 закрыты; **145/145** тестов; проект акта «РЕКОМЕНДУЕТСЯ К ПРИЁМКИ» |
-| [`eng6-service/`](eng6-service/) | **Линия B** — ENG6-PLAN: промышленный вычислительный сервис планирования (MILP: ресурсы/маршруты/расписание) вокруг вендора ENG6 v5.1.0 (151 модель MLIB), извлечённого из `comms_planner_v8.0_headless.html` | Node.js ≥ 20.11, **0 зависимостей** | **125/125** тестов; conformance 33+5; selfcheck 21/21; 10⁵ узлов за ~40–47 с |
-| [`unified/`](unified/) | **Единая программа**: интеграционный мост, кросс-верификация ядер, единые данные/аудит/очередь/RTM/манифест/CI/deploy, единое рабочее место (UI PoC) | Python + Node, stdlib/zero-deps | Фаза 1 — ключевые контуры закрыты; **42/42** теста моста; все протоколы в `unified/protocols/` |
+| [`afina/`](afina/) | **Линия A** — СПО «Афина NextGen»: платформа по ТЗ.АФИНА.11.0 (ГОСТ 34.602-2020) — ГИС, каталог средств связи 1940–2036, ОШС, цифровые двойники DT-0…5, RBAC, аудит-хэш-цепочка, ИИ-RAG, ВТ-профиль, геймификация, веб-клиент WebGL, демо-линия v1–v12 | Python 3.11, **stdlib-only** | Рубежи G0–G5 закрыты; **153/153** тестов; проект акта «РЕКОМЕНДУЕТСЯ К ПРИЁМКИ» |
+| [`eng6-service/`](eng6-service/) | **Линия B** — ENG6-PLAN: промышленный вычислительный сервис планирования (MILP: ресурсы/маршруты/расписание) вокруг вендора ENG6 v5.1.0 (151 модель MLIB), извлечённого из `comms_planner_v8.0_headless.html` | Node.js ≥ 20.11, **0 зависимостей** | **131/131** тестов; conformance 33+5; selfcheck 21/21; 10⁵ узлов за ~40–47 с |
+| [`unified/`](unified/) | **Единая программа**: интеграционный мост, кросс-верификация ядер, единые данные/аудит/очередь/RTM/манифест/CI/deploy, единое рабочее место (UI PoC) | Python + Node, stdlib/zero-deps | Фаза 1 — ключевые контуры закрыты; **91/91** тест моста; все протоколы в `unified/protocols/` |
 
-Корневые артефакты: `comms_planner_v8.0_headless.html` (изделие-источник ядра ENG6),
-`eng6_core_extracted.js` (дубликат вендора), `chat-export-…json` (история формирования ТЗ).
+**P0-02 (текущее дерево):** исходное изделие `comms_planner_v8.0_headless.html`,
+дубликат `eng6_core_extracted.js` и экспорт чата `chat-export-…json` удалены из
+дерева и внесены в `.gitignore`; правовой статус вендора — `NOTICE.md`.
+Рабочая копия вендора остаётся в `eng6-service/core/vendor/` как рантайм-компонент.
+Очистка истории git и смена видимости репозитория требуют действий владельца.
 
 ---
 
@@ -75,8 +78,8 @@ cd unified/scripts && ./start_stack.sh && cd ../..      # Windows: две ком
 
 # 5. (Опционально) полная автоматическая регрессия — 66 тестов моста + наборы обеих линий
 cd unified/bridge && python3 -m unittest discover -s tests -p "test_*.py"    # 91/91 (live-тесты сами поднимают серверы)
-cd ../../afina/src && python3 -m unittest discover -s tests -p "test_*.py"   # 145/145
-cd ../../eng6-service && npm install && npm test                              # 125/125 (+ npm run selfcheck → 21/21)
+cd ../../afina/src && python3 -m unittest discover -s tests -p "test_*.py"   # 153/153
+cd ../../eng6-service && npm install && npm test                              # 131/131 (+ npm run selfcheck → 21/21)
 
 # 6. Остановить стек
 ./unified/scripts/stop_stack.sh
@@ -100,7 +103,7 @@ cd ../../eng6-service && npm install && npm test                              # 
 cd unified/scripts && ./start_stack.sh        # engine :8080 + platform :8470
 # Единое рабочее место (PoC): открыть unified/ui/workspace.html в браузере
 # Все проверки единой программы:
-cd unified/bridge && python3 -m unittest discover -s tests -p "test_*.py"   # 42/42
+cd unified/bridge && python3 -m unittest discover -s tests -p "test_*.py"   # 91/91
 python3 xverify.py && cd ../scripts && python3 demo_e2e.py
 cd ../rtm && python3 build_unified_rtm.py && python3 build_unified_manifest.py
 # Линии по отдельности: afina/src — python3 -m unittest discover -s tests; eng6-service — npm test
