@@ -26,6 +26,27 @@ MAX_BODY_BYTES = int(os.environ.get("AFINA_MAX_BODY_BYTES", "8388608"))
 _START_TIME = None  # инициализируется при старте сервера (для afina_uptime_seconds)
 
 
+def _html_with_nonce(data: bytes) -> tuple:
+    """Добавить одноразовый nonce к inline <script> при отдаче HTML (R-04).
+
+    В single-file UI остаётся один inline-скрипт; nonce позволяет запретить
+    script-src 'unsafe-inline', не вынося 58 КБ JS в отдельный файл.
+    """
+    nonce = secrets.token_urlsafe(18)
+    text = data.decode("utf-8")
+    text = re.sub(r"<script(?![^>]*\bnonce=)", f'<script nonce="{nonce}"', text,
+                  flags=re.IGNORECASE)
+    return text.encode("utf-8"), nonce
+
+
+def _html_csp(nonce: str, frame_ancestors: str = "'none'") -> str:
+    return ("default-src 'self'; "
+            f"script-src 'nonce-{nonce}'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "connect-src 'self'; object-src 'none'; "
+            f"frame-ancestors {frame_ancestors}; base-uri 'self'; form-action 'self'")
+
+
 def _epoch(value, default=None):
     """P2-02: ISO-8601/число → epoch; невалидная дата — ValueError, не TypeError."""
     if value is None:
@@ -1471,12 +1492,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Authorization,Content-Type")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-        # Базовая защита от XSS/кликджекинга. Inline-скрипты нужны текущему
-        # single-file UI, поэтому 'unsafe-inline' остаётся до выноса JS.
+        # JSON не исполняется как документ; минимум источников на случай
+        # прямой навигации/встраивания.
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-                         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                         "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
+                         "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -1495,15 +1514,15 @@ class Handler(BaseHTTPRequestHandler):
             if os.path.exists(p):
                 with open(p, "rb") as f:
                     data = f.read()
+                data, nonce = _html_with_nonce(data)
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
                 # R-05: платформа встраивается во фрейм единого рабочего места
                 # только с того же origin (/workspace), не с произвольного сайта.
-                self.send_header("Content-Security-Policy",
-                                 "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-                                 "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                                 "connect-src 'self'; frame-ancestors 'self'; base-uri 'self'")
+                # R-04: inline-скрипт разрешён только по nonce этого ответа.
+                self.send_header("Content-Security-Policy", _html_csp(nonce, "'self'"))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "SAMEORIGIN")
                 self.send_header("Referrer-Policy", "no-referrer")
@@ -1521,13 +1540,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": "workspace.html не найден в поставке"})
             with open(wp, "rb") as f:
                 data = f.read()
+            data, nonce = _html_with_nonce(data)
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Content-Security-Policy",
-                             "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-                             "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                             "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", _html_csp(nonce, "'none'"))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")

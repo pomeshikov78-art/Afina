@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -133,13 +134,17 @@ class SecurityHardeningE2E(unittest.TestCase):
 
     def test_04_client_escapes_registry_sinks(self):
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "client", "index.html"))
-        html = open(root, encoding="utf-8").read()
+        with open(root, encoding="utf-8") as f:
+            html = f.read()
         # Стоки реестров должны пропускать поля через esc(), а не конкатенировать сырое.
         self.assertIn("esc(o.name)", html)
         self.assertIn("esc(z.title)", html)
         self.assertIn("esc(n.title)", html)
         self.assertIn("esc(a.user_login)", html)
         self.assertNotIn("'+o.name+'", html)
+        # R-04: inline-обработчики заменены на data-act, CSP не требует unsafe-inline.
+        self.assertNotIn("onclick=", html)
+        self.assertIn("data-act=", html)
 
     def test_05_plan_run_read_model(self):
         """R-05: рабочее место читает полный план из платформы, не из ENG6."""
@@ -204,11 +209,23 @@ class SecurityHardeningE2E(unittest.TestCase):
             self.assertIn("Platform API", html)
             self.assertNotIn("/api/v1/plan/sync", html)
             self.assertNotIn("engineUrl", html)
-            self.assertIn("frame-ancestors 'none'", r.headers.get("Content-Security-Policy", ""))
+            self.assertNotIn("onclick=", html)
+            csp = r.headers.get("Content-Security-Policy", "")
+            self.assertIn("frame-ancestors 'none'", csp)
+            nonce = re.search(r"script-src 'nonce-([^']+)'", csp)
+            self.assertIsNotNone(nonce, csp)
+            self.assertNotIn("unsafe-inline", csp.split("script-src", 1)[1].split(";", 1)[0])
+            self.assertIn(f'nonce="{nonce.group(1)}"', html)
         with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/", timeout=10) as r:
             csp = r.headers.get("Content-Security-Policy", "")
+            html = r.read().decode("utf-8")
             self.assertIn("frame-ancestors 'self'", csp)
             self.assertEqual(r.headers.get("X-Frame-Options"), "SAMEORIGIN")
+            self.assertNotIn("onclick=", html)
+            nonce = re.search(r"script-src 'nonce-([^']+)'", csp)
+            self.assertIsNotNone(nonce, csp)
+            self.assertNotIn("unsafe-inline", csp.split("script-src", 1)[1].split(";", 1)[0])
+            self.assertIn(f'nonce="{nonce.group(1)}"', html)
 
     def test_07_object_versioning_and_history(self):
         """R-06: существующий объект не перезаписывается без version; история хранит старую версию."""

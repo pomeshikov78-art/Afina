@@ -81,28 +81,28 @@
   <div class="top">
     <div class="logo">✦ АФИНА · рабочий клиент</div>
     <div class="tabs" id="tabs">
-      <button data-v="scene" class="on">Сцена · RF-03</button>
-      <button data-v="plan">Планирование · PLAN-01</button>
-      <button data-v="gl">3D · WebGL</button>
-      <button data-v="catalog">Каталог КСИМ-ДД</button>
-      <button data-v="registry">Реестры</button>
-      <button data-v="lc">Жизненный цикл · G3</button>
-      <button data-v="g4">Расширение · G4</button>
-      <button data-v="ntf">Уведомления</button>
-      <button data-v="audit">Аудит</button>
-      <button data-v="ai">ИИ-помощник</button>
+      <button data-act="tab" data-v="scene" class="on">Сцена · RF-03</button>
+      <button data-act="tab" data-v="plan">Планирование · PLAN-01</button>
+      <button data-act="tab" data-v="gl">3D · WebGL</button>
+      <button data-act="tab" data-v="catalog">Каталог КСИМ-ДД</button>
+      <button data-act="tab" data-v="registry">Реестры</button>
+      <button data-act="tab" data-v="lc">Жизненный цикл · G3</button>
+      <button data-act="tab" data-v="g4">Расширение · G4</button>
+      <button data-act="tab" data-v="ntf">Уведомления</button>
+      <button data-act="tab" data-v="audit">Аудит</button>
+      <button data-act="tab" data-v="ai">ИИ-помощник</button>
     </div>
     <div class="right">
       <span class="chip g" id="connChip">API: …</span>
       <span class="chip" id="userChip">—</span>
-      <button class="btn" onclick="logout()">Выход</button>
+      <button class="btn" data-act="logout">Выход</button>
     </div>
   </div>
   <div class="main">
     <!-- СЦЕНА -->
     <div class="view on" id="view-scene">
       <div class="scene">
-        <canvas id="cv" onclick="placeBS(event)"></canvas>
+        <canvas id="cv" data-act="placeBS"></canvas>
         <div class="ovl" style="top:10px;left:10px;max-width:320px">
           <b>Реальный расчёт RF-03 через ENG6+ API</b><br>
           Клик по карте — размещение БС (POST /objects + блокировка).<br>
@@ -116,8 +116,8 @@
           −120 … −70 · покрытие: <b id="covPct">—</b>
         </div>
         <div class="ovl" style="bottom:10px;left:10px;right:10px;display:flex;gap:8px;align-items:center">
-          <button class="btn pri" id="calcBtn" onclick="runRF03()">▶ Рассчитать RF-03 (⇶ очередь)</button>
-          <button class="btn" onclick="clearBS()">Очистить БС</button>
+          <button class="btn pri" id="calcBtn" data-act="runRF03">▶ Рассчитать RF-03 (⇶ очередь)</button>
+          <button class="btn" data-act="clearBS">Очистить БС</button>
           <span id="calcStatus" style="color:var(--dim)">БС: 0</span>
         </div>
       </div>
@@ -129,7 +129,7 @@
         <span style="color:var(--dim);font-size:11px">Контракт ENG6-PLAN — текстом ниже. Результат: паспорт, таблицы К-03, аудит-леджер; при недоступности моста задание завершается ошибкой, а не подменой.</span>
         <textarea id="planReq" spellcheck="false" style="width:100%;height:150px;margin-top:8px;font:10.5px/1.45 monospace;background:var(--panel2);color:var(--txt);border:1px solid var(--line2);border-radius:6px;padding:8px">{"meta":{"name":"Демо PLAN-01"},"environment":{"clutterType":"open","weather":{"rainRateMmHr":0,"temperatureC":15,"humidityPercent":60},"ionosphere":{"timeOfDay":12,"season":"equinox","solarActivity":"medium"},"terrain":{"source":"synth","amplitudeM":0}},"topology":{"nodes":[{"id":"cp","type":"cp","name":"КП","lat":55.75,"lng":37.62,"status":"active","parentId":null},{"id":"r1","type":"relay","name":"Ретранслятор","lat":55.79,"lng":37.67,"status":"active","parentId":"cp"},{"id":"co","type":"radio","name":"Рота","lat":55.72,"lng":37.57,"status":"active","parentId":"cp"}],"links":[{"id":"l1","from":"cp","to":"r1","type":"VHF","priority":2},{"id":"l2","from":"cp","to":"co","type":"VHF","priority":2}]},"demands":[{"id":"d1","from":"cp","to":"co","rateKbps":16,"maxDelayMs":150,"priority":1}],"fleet":[{"unitId":"PU-1","kind":"П-240И","nodeType":"cp","condition":"green","costDeploy":30,"deployTimeMin":45},{"unitId":"PU-2","kind":"Р-419Л1","nodeType":"relay","condition":"green","costDeploy":18,"deployTimeMin":25},{"unitId":"PU-3","kind":"Р-168-100К","nodeType":"radio","condition":"green","costDeploy":6,"deployTimeMin":10}],"constraints":{"budget":100,"minMarginDb":3,"maxDelayMs":250,"maxHops":6,"requireRedundancy":false,"physics":"fast"},"weights":{"cost":0.4,"delay":0.3,"survivability":0.2,"margin":0.1}}</textarea>
         <div class="row" style="margin-top:8px">
-          <button class="btn pri" onclick="runPlan01()">▶ PLAN-01 (⇶ очередь)</button>
+          <button class="btn pri" data-act="runPlan01">▶ PLAN-01 (⇶ очередь)</button>
           <span id="planStatus" style="color:var(--dim);font-size:11px">мост: AFINA_ENG6_URL</span>
         </div>
         <div id="planOut" style="margin-top:8px"></div>
@@ -146,7 +146,7 @@
           <span style="color:var(--dim)">ЛКМ-drag — орбита, колесо — зум. LOD сетки отображения ≠ шаг расчёта (3DM-006).</span>
         </div>
         <div class="ovl" style="bottom:10px;left:10px;display:flex;gap:8px">
-          <button class="btn" onclick="glToggleCov()" id="glCovBtn">Наложить покрытие RF-03</button>
+          <button class="btn" data-act="glToggleCov" id="glCovBtn">Наложить покрытие RF-03</button>
           <span id="glInfo" style="color:var(--dim);align-self:center">—</span>
         </div>
       </div>
@@ -157,9 +157,9 @@
         <div class="panelbox">
           <div class="ph2">Каталог средств связи 1940 → 2036 <small>БД КСИМ-ДД · честная маркировка качества данных (DAT §1.5) · прогноз НЕ выдаётся за факт</small>
             <span class="row">
-              <input id="eqQ" placeholder="поиск: Азарт, Р-105, 5G, Микран…" style="width:240px" onkeydown="if(event.key==='Enter')loadCatalog()">
-              <select id="eqFrom" onchange="loadCatalog()"><option value="">год от…</option></select>
-              <button class="btn" onclick="loadCatalog()">Найти</button>
+              <input id="eqQ" placeholder="поиск: Азарт, Р-105, 5G, Микран…" style="width:240px" data-enter="loadCatalog">
+              <select id="eqFrom" data-change="loadCatalog"><option value="">год от…</option></select>
+              <button class="btn" data-act="loadCatalog">Найти</button>
             </span>
           </div>
           <div style="max-height:64vh;overflow-y:auto">
@@ -174,7 +174,7 @@
       <div class="content">
         <div class="panelbox">
           <div class="ph2">Объекты проекта <small>POST /objects · блокировки совместной сессии · SEC-004 экспорт</small>
-            <span class="row"><button class="btn" onclick="loadObjects()">⟳ Обновить</button><button class="btn" onclick="exportObjects()">⇡ Экспорт (SEC-004)</button></span></div>
+            <span class="row"><button class="btn" data-act="loadObjects">⟳ Обновить</button><button class="btn" data-act="exportObjects">⇡ Экспорт (SEC-004)</button></span></div>
           <table><thead><tr><th>ID</th><th>Класс</th><th>Имя</th><th>X / Y</th><th>TS</th><th>DAT</th><th>Источник</th></tr></thead><tbody id="objBody"></tbody></table>
         </div>
         <div class="panelbox">
@@ -183,7 +183,7 @@
           <div class="row" style="padding:9px 13px">
             <input id="zamTitle" placeholder="новое замечание…" style="flex:1">
             <select id="zamCrit"><option>Критический</option><option>Значительный</option><option selected>Минорный</option><option>Рекомендация</option></select>
-            <button class="btn pri" onclick="createZam()">＋ Создать</button>
+            <button class="btn pri" data-act="createZam">＋ Создать</button>
           </div>
         </div>
       </div>
@@ -195,10 +195,10 @@
           <div class="ph2">Цифровой двойник объекта <small>DGT-001…005 · уровень DT — по проверяемым критериям, телеметрия базовую линию НЕ изменяет</small></div>
           <div class="row" style="padding:9px 13px">
             <input id="twOid" placeholder="ID объекта (напр. BS-1)" style="width:180px">
-            <button class="btn pri" onclick="showTwin()">Показать двойника</button>
-            <button class="btn" onclick="twinDivergence()">Протокол отклонений</button>
-            <button class="btn" onclick="twinCalib()">Калибровка (МНК)</button>
-            <button class="btn" onclick="twinPredict()">Прогноз (оценка)</button>
+            <button class="btn pri" data-act="showTwin">Показать двойника</button>
+            <button class="btn" data-act="twinDivergence">Протокол отклонений</button>
+            <button class="btn" data-act="twinCalib">Калибровка (МНК)</button>
+            <button class="btn" data-act="twinPredict">Прогноз (оценка)</button>
           </div>
           <div style="padding:0 13px 10px" id="twOut"><span style="color:var(--dim)">данные двойника не загружены</span></div>
           <div class="row" style="padding:0 13px 10px">
@@ -207,18 +207,18 @@
         </div>
         <div class="panelbox">
           <div class="ph2">Изменения конфигурации <small>CFG-002/003 · анализ влияния ДО утверждения · Maker–Checker (SEC-005) · линия фиксируется до изменения</small>
-            <button class="btn" onclick="loadChanges()">⟳</button></div>
+            <button class="btn" data-act="loadChanges">⟳</button></div>
           <div class="row" style="padding:9px 13px">
             <input id="crTitle" placeholder="суть изменения…" style="flex:2">
             <input id="crReason" placeholder="причина…" style="flex:1">
             <input id="crTarget" placeholder="цель (ID объекта)" style="width:150px">
-            <button class="btn pri" onclick="createCR()">＋ Предложить изменение</button>
+            <button class="btn pri" data-act="createCR">＋ Предложить изменение</button>
           </div>
           <table><thead><tr><th>ID</th><th>Суть</th><th>Статус</th><th>Затронуто</th><th>Версия КФГ</th><th>Действие</th></tr></thead><tbody id="crBody"></tbody></table>
         </div>
         <div class="panelbox">
           <div class="ph2">Инженерные правила <small>CFG-004 · правила — данные (id/версия/класс/обоснование/автор), не код · пропуск поля ≠ соответствие</small>
-            <button class="btn pri" onclick="checkRules()">▶ Проверить контекст</button></div>
+            <button class="btn pri" data-act="checkRules">▶ Проверить контекст</button></div>
           <div class="row" style="padding:9px 13px">
             <textarea id="ruleCtx" style="flex:1;height:40px;font-family:monospace;font-size:10px" spellcheck="false">{"szz_margin_m":12,"szz_required_m":10,"f1_block_pct":20,"poe_drop_pct":2,"redundancy_ok":true}</textarea>
           </div>
@@ -229,14 +229,14 @@
           <div class="ph2">Качество данных <small>DAT-002 валидация · DAT-004 конфликты: все значения хранятся, решает уполномоченный с основанием · дубликаты → арбитраж</small></div>
           <div class="row" style="padding:9px 13px">
             <textarea id="valJson" style="flex:1;height:44px;font-family:monospace;font-size:10px" spellcheck="false">{"id":"X1","class":"COM","name":"Р-1","attrs":{"power_w":5000,"масса_кг":10,"транспортная_масса_кг":5}}</textarea>
-            <button class="btn" onclick="validateObjUI()">✓ Валидировать</button>
+            <button class="btn" data-act="validateObjUI">✓ Валидировать</button>
           </div>
           <div id="valOut" style="padding:0 13px 6px"></div>
           <div class="row" style="padding:9px 13px">
             <input id="cfOid" placeholder="объект" style="width:120px">
             <input id="cfField" placeholder="поле" style="width:120px">
             <input id="cfVals" value='[{"value":50,"source_id":"паспорт"},{"value":44,"source_id":"измерение"}]' style="flex:1;font-family:monospace;font-size:10px">
-            <button class="btn pri" onclick="createConflict()">⚡ Конфликт</button>
+            <button class="btn pri" data-act="createConflict">⚡ Конфликт</button>
           </div>
           <table><thead><tr><th>ID</th><th>Объект.поле</th><th>Значения (происхождение)</th><th>Статус</th><th>Арбитраж</th></tr></thead><tbody id="cfBody"></tbody></table>
         </div>
@@ -247,7 +247,7 @@
       <div class="content">
         <div class="panelbox">
           <div class="ph2">Панель руководителя · ВТ-08 <small>8 разделов из первичных реестров · готовность — оценка формальная, комиссия не подменяется (§4.9)</small>
-            <button class="btn" onclick="loadG4()">⟳</button></div>
+            <button class="btn" data-act="loadG4">⟳</button></div>
           <div id="vtPanel" style="padding:9px 13px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:10.5px"></div>
           <div id="vtReady" style="padding:0 13px 8px"></div>
           <div id="trendBox" style="padding:0 13px 10px"></div>
@@ -262,8 +262,8 @@
               <option value="degradation">degradation — REL-01</option>
             </select>
             <input id="scParams" value='{"metric":"load_pct","delta_pct":15,"limit":80}' style="flex:1;font-family:monospace;font-size:10px">
-            <button class="btn pri" onclick="runScenario()">▶ Сценарий</button>
-            <button class="btn" onclick="aiSuggest()">ИИ: предложить</button>
+            <button class="btn pri" data-act="runScenario">▶ Сценарий</button>
+            <button class="btn" data-act="aiSuggest">ИИ: предложить</button>
           </div>
           <div id="scOut" style="padding:0 13px 8px"></div>
           <table><thead><tr><th>ID</th><th>Объект</th><th>Вид</th><th>Параметры</th><th>Статус</th><th>Проверен</th><th>Действие</th></tr></thead><tbody id="scBody"></tbody></table>
@@ -274,8 +274,8 @@
             <textarea id="optJson" style="flex:1;height:64px;font-family:monospace;font-size:10px" spellcheck="false">{"variants":[{"id":"В1","cost":100,"cover":80,"vendor":"РФ"},{"id":"В2","cost":40,"cover":97,"vendor":"неизвестен"},{"id":"В3","cost":130,"cover":74,"vendor":"РФ"}],
 "criteria":[{"key":"cost","name":"Стоимость","direction":"min","weight":2,"hard_max":150},{"key":"cover","name":"Покрытие %","direction":"max","weight":1,"hard_min":60}],
 "constraints":[{"type":"subset_of","field":"vendor","values":["РФ"]}]}</textarea>
-            <button class="btn pri" onclick="runOpt()">▶ OPT-01</button>
-            <button class="btn" onclick="runLcc()">LCC-01 (демо)</button>
+            <button class="btn pri" data-act="runOpt">▶ OPT-01</button>
+            <button class="btn" data-act="runLcc">LCC-01 (демо)</button>
           </div>
           <div id="optOut" style="padding:0 13px 10px"></div>
         </div>
@@ -283,14 +283,14 @@
           <div class="ph2">Co-Simulation ENG-005 · Суррогаты MOD-006 <small>ID сценария, единицы, версии решателей; суррогат маркируется и не равен физическому решателю</small></div>
           <div class="row" style="padding:9px 13px">
             <input id="cosimSeed" value='{"w_nom":2500,"w_peak":4200,"t_ambient_c":30,"t_limit_c":40,"cooling_w":2400,"mtbf_h":9000,"mttr_h":5}' style="flex:1;font-family:monospace;font-size:10px">
-            <button class="btn pri" onclick="runCosim()">▶ COSIM-01</button>
-            <button class="btn" onclick="demoTrain()">Обучить суррогат на RF-01</button>
+            <button class="btn pri" data-act="runCosim">▶ COSIM-01</button>
+            <button class="btn" data-act="demoTrain">Обучить суррогат на RF-01</button>
           </div>
           <div id="cosimOut" style="padding:0 13px 8px"></div>
           <div class="row" style="padding:0 13px 9px">
             <input id="surId" placeholder="SUR-RF01-OKUMURA_HATA" style="width:200px">
             <input id="surX" value="900,5,60,2" placeholder="f_mhz,d_km,h_bs,h_ms" style="width:170px;font-family:monospace;font-size:10px">
-            <button class="btn" onclick="surPredict()">Предсказать (суррогат)</button>
+            <button class="btn" data-act="surPredict">Предсказать (суррогат)</button>
           </div>
           <table><thead><tr><th>ID</th><th>Ссылка решателя</th><th>Статус</th><th>Отключён</th></tr></thead><tbody id="surBody"></tbody></table>
         </div>
@@ -299,8 +299,8 @@
           <div class="row" style="padding:9px 13px">
             <input id="stTitle" placeholder="название этапа" style="flex:1">
             <input id="stContract" placeholder="контракт" style="width:130px">
-            <button class="btn pri" onclick="vtStageCreate()">＋ Этап</button>
-            <button class="btn" onclick="vtLoadAll()">⟳ Реестры ВТ</button>
+            <button class="btn pri" data-act="vtStageCreate">＋ Этап</button>
+            <button class="btn" data-act="vtLoadAll">⟳ Реестры ВТ</button>
           </div>
           <table><thead><tr><th>Этап</th><th>Материалы (изделие/док/исп/комплект)</th><th>Статус</th><th>Действия</th></tr></thead><tbody id="vtStageBody"></tbody></table>
           <div id="vtAging" style="padding:6px 13px;font-size:10.5px"></div>
@@ -312,12 +312,12 @@
           <div class="row" style="padding:0 13px 9px">
             <select id="missionSel" style="width:250px"></select>
             <input id="missionSeed" value="42" style="width:60px" title="seed">
-            <button class="btn pri" onclick="missionStart()">▶ Миссия</button>
+            <button class="btn pri" data-act="missionStart">▶ Миссия</button>
             <input id="missionAns" placeholder="ответ…" style="flex:1">
-            <button class="btn" onclick="missionCheck()">Проверить</button>
-            <button class="btn" onclick="missionHint(1)">Подсказка 1</button>
-            <button class="btn" onclick="missionHint(2)">2</button>
-            <button class="btn" onclick="missionHint(3)">3</button>
+            <button class="btn" data-act="missionCheck">Проверить</button>
+            <button class="btn" data-act="missionHint" data-arg="1">Подсказка 1</button>
+            <button class="btn" data-act="missionHint" data-arg="2">2</button>
+            <button class="btn" data-act="missionHint" data-arg="3">3</button>
           </div>
           <div id="missionBox" style="padding:0 13px 8px;font-size:11px"></div>
           <table><thead><tr><th>Пользователь</th><th>Баллы</th><th>Компетенция</th><th>Начислений</th><th>Отозвано</th></tr></thead><tbody id="scoreBody"></tbody></table>
@@ -329,7 +329,7 @@
       <div class="content">
         <div class="panelbox">
           <div class="ph2">Центр уведомлений <small>жизненный цикл: доставка ≠ просмотр ≠ исполнение (§4.12)</small>
-            <button class="btn" onclick="loadNtf()">⟳</button></div>
+            <button class="btn" data-act="loadNtf">⟳</button></div>
           <div id="ntfBody"></div>
         </div>
       </div>
@@ -339,7 +339,7 @@
       <div class="content">
         <div class="panelbox">
           <div class="ph2">Журнал аудита <small>хэш-цепочка (SEC-003) · история не удаляется</small>
-            <span class="row"><button class="btn" onclick="loadAudit()">⟳ Обновить</button><button class="btn pri" onclick="verifyAudit()">✓ Проверить целостность цепочки</button></span></div>
+            <span class="row"><button class="btn" data-act="loadAudit">⟳ Обновить</button><button class="btn pri" data-act="verifyAudit">✓ Проверить целостность цепочки</button></span></div>
           <table><thead><tr><th>Время</th><th>Субъект (роль)</th><th>Действие</th><th>Объект</th><th>Результат</th></tr></thead><tbody id="audBody"></tbody></table>
         </div>
       </div>
@@ -348,8 +348,8 @@
     <div class="view" id="view-ai">
       <div class="chat" id="aiChat"></div>
       <div style="padding:9px 12px;border-top:1px solid var(--line);display:flex;gap:7px">
-        <input id="aiQ" placeholder="Вопрос к локальному RAG (индекс: ТЗ, Приложение А, каталог)…" style="flex:1" onkeydown="if(event.key==='Enter')askAI()">
-        <button class="btn pri" onclick="askAI()">➤</button>
+        <input id="aiQ" placeholder="Вопрос к локальному RAG (индекс: ТЗ, Приложение А, каталог)…" style="flex:1" data-enter="askAI">
+        <button class="btn pri" data-act="askAI">➤</button>
       </div>
     </div>
     <!-- ПРАВАЯ ПАНЕЛЬ -->
@@ -374,16 +374,16 @@
 <div id="loginWrap" class="login">
   <h1>✦ АФИНА NextGen</h1>
   <div style="color:var(--dim);font-size:11px">рабочий клиент release-линии · автономный контур</div>
-  <div class="fld"><label>Адрес API</label><input id="apiUrl" value="http://127.0.0.1:8470/api/v1" style="width:100%"></div>
+  <div class="fld"><label>Адрес API</label><input id="apiUrl" value="/api/v1" style="width:100%"></div>
   <div class="fld"><label>Логин</label><input id="lg" value="admin" style="width:100%"></div>
-  <div class="fld"><label>Пароль</label><input id="pw" type="password" style="width:100%" onkeydown="if(event.key==='Enter')login()"></div>
-  <button class="btn pri" onclick="login()">Войти</button>
+  <div class="fld"><label>Пароль</label><input id="pw" type="password" style="width:100%" data-enter="login"></div>
+  <button class="btn pri" data-act="login">Войти</button>
   <div style="color:var(--dim);font-size:10px;margin-top:10px;line-height:1.6">Первый запуск: зарегистрируйте администратора —<br>POST /register (bootstrap первого пользователя).<br>Аутентификация: scrypt + HMAC-токены; СКЗИ-провайдер — точка подключения (§8.1).</div>
 </div>
 
 <script>
 'use strict';
-let API='http://127.0.0.1:8470/api/v1',TOKEN=null,ME=null;
+let API='/api/v1',TOKEN=null,ME=null;
 let stations=[],lastResult=null,pollTimer=null;
 const W_M=6000,H_M=6000;
 
@@ -534,11 +534,46 @@ function tab(name,btn){
   if(name==='scene')setTimeout(resizeCv,30);
   if(name==='gl')initGL();
 }
-document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.v));
+
+/* ================= CSP: делегирование действий (R-04) =================
+ * Inline onclick/onkeydown запрещены строгим script-src с nonce. Все
+ * действия объявляются data-act/data-enter/data-change и вызываются здесь.
+ */
+const UI_ACTIONS = {
+  tab: (el) => tab(el.dataset.v),
+  placeBS: (el, ev) => placeBS(ev),
+  missionHint: (el) => missionHint(Number(el.dataset.arg || 1)),
+  advZam: (el) => advZam(el.dataset.id, el.dataset.to),
+  advNtf: (el) => advNtf(el.dataset.id),
+  advanceCR: (el) => advanceCR(el.dataset.cid),
+  resolveConflict: (el) => resolveConflict(el.dataset.cid),
+  validateSc: (el) => validateSc(el.dataset.sid),
+  vtMark: (el) => vtMark(el.dataset.sid, el.dataset.dim, el.dataset.val === '1'),
+  vtCommission: (el) => vtCommission(el.dataset.sid)
+};
+function uiRun(name, el, ev) {
+  const fn = UI_ACTIONS[name] || window[name];
+  if (typeof fn !== 'function') { console.warn('ui action missing', name); return; }
+  try { fn(el, ev); } catch (e) { toast('Действие «' + name + '»: ' + e.message, 'err'); }
+}
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-act]');
+  if (el) uiRun(el.dataset.act, el, ev);
+});
+document.addEventListener('change', (ev) => {
+  const el = ev.target.closest('[data-change]');
+  if (el) uiRun(el.dataset.change, el, ev);
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter') return;
+  const el = ev.target.closest('[data-enter]');
+  if (el) { ev.preventDefault(); uiRun(el.dataset.enter, el, ev); }
+});
+
 
 /* ---------- вход ---------- */
 async function login(){
-  API=document.getElementById('apiUrl').value.replace(/\/$/,'');
+  API=(document.getElementById('apiUrl').value.trim()||'/api/v1').replace(/\/$/,'');
   try{
     const r=await api('POST','/login',{login:document.getElementById('lg').value,password:document.getElementById('pw').value});
     TOKEN=r.token;ME=r;
@@ -694,7 +729,7 @@ async function loadZam(){
   try{const r=await api('GET','/zam');
     document.getElementById('zamBody').innerHTML=r.zam.map(z=>{
       const next=ZCH[Math.min(Math.max(0,ZCH.indexOf(z.status))+1,4)];
-      const btn=z.status!=='Закрыто'?'<button class="btn" data-id="'+esc(z.id)+'" data-to="'+esc(next)+'" onclick="advZam(this.dataset.id,this.dataset.to)">→ '+esc(next)+'</button>':'—';
+      const btn=z.status!=='Закрыто'?'<button class="btn" data-id="'+esc(z.id)+'" data-to="'+esc(next)+'" data-act="advZam">→ '+esc(next)+'</button>':'—';
       return '<tr><td class="mono">'+esc(z.id)+'</td><td>'+esc(z.title)+'</td><td>'+esc(z.crit)+'</td><td><span class="st '+(z.status==='Закрыто'?'st-g':z.status==='Согласовано'?'st-v':'st-a')+'">'+esc(z.status)+'</span></td><td>'+btn+'</td></tr>';
     }).join('')||'<tr><td colspan="5" style="color:var(--dim)">пусто</td></tr>';
   }catch(e){}
@@ -720,7 +755,7 @@ async function loadNtf(){
       '<div style="padding:9px 13px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">'+
       '<div style="flex:1"><b>'+esc(n.title)+'</b><div style="color:var(--dim);font-size:10.5px">'+esc(n.body||'')+'</div>'+
       '<div style="margin-top:4px;display:flex;gap:3px">'+LC.map(s=>'<span class="st '+(LC.indexOf(s)<LC.indexOf(n.status)?'st-g':s===n.status?'st-v':'st-n')+'" style="font-size:8px">'+s+'</span>').join('')+'</div></div>'+
-      (n.status!=='Закрыто'?'<button class="btn" data-id="'+esc(n.id)+'" onclick="advNtf(this.dataset.id)">→ '+LC[Math.min(Math.max(0,LC.indexOf(n.status))+1,6)]+'</button>':'<span class="st st-g">Закрыто</span>')+
+      (n.status!=='Закрыто'?'<button class="btn" data-id="'+esc(n.id)+'" data-act="advNtf">→ '+LC[Math.min(Math.max(0,LC.indexOf(n.status))+1,6)]+'</button>':'<span class="st st-g">Закрыто</span>')+
       '</div>').join('')||'<div style="padding:14px;color:var(--dim)">пусто</div>';
   }catch(e){toast('Уведомления: '+e.message,'err');}
 }
@@ -819,7 +854,7 @@ async function loadChanges(){
     document.getElementById('crBody').innerHTML=r.changes.map(c=>{
       const i=CRCH.indexOf(c.status);const nxt=i<3?CRCH[i+1]:null;
       const aff=(c.affected&&c.affected.counts)?Object.entries(c.affected.counts).map(([k,v])=>k+':'+v).join(', '):'—';
-      return '<tr><td class="mono">'+esc(c.id)+'</td><td>'+esc(c.title)+'</td><td><span class="st '+(c.status==='Утверждено'?'st-g':'st-a')+'">'+esc(c.status)+'</span></td><td style="font-size:10px">'+esc(aff)+'</td><td class="mono" style="font-size:10px">'+esc(c.version_new||'—')+'</td><td>'+(nxt?'<button class="btn" data-cid="'+esc(c.id)+'" onclick="advanceCR(this.dataset.cid)">→ '+nxt+'</button>':'—')+'</td></tr>';
+      return '<tr><td class="mono">'+esc(c.id)+'</td><td>'+esc(c.title)+'</td><td><span class="st '+(c.status==='Утверждено'?'st-g':'st-a')+'">'+esc(c.status)+'</span></td><td style="font-size:10px">'+esc(aff)+'</td><td class="mono" style="font-size:10px">'+esc(c.version_new||'—')+'</td><td>'+(nxt?'<button class="btn" data-cid="'+esc(c.id)+'" data-act="advanceCR">→ '+nxt+'</button>':'—')+'</td></tr>';
     }).join('')||'<tr><td colspan="6" style="color:var(--dim)">изменений нет</td></tr>';
   }catch(e){}
 }
@@ -869,7 +904,7 @@ async function loadConflicts(){
     document.getElementById('cfBody').innerHTML=r.conflicts.map(c=>{
       const vals=c.values.map(v=>esc(v.source_id)+'='+esc(v.value)).join(' | ');
       const act=c.status==='КОНФЛИКТ'
-        ?'<span class="row"><input id="w_'+esc(c.id)+'" placeholder="источник-победитель" style="width:110px"><input id="b_'+esc(c.id)+'" placeholder="основание" style="width:130px"><button class="btn" data-cid="'+esc(c.id)+'" onclick="resolveConflict(this.dataset.cid)">Решить</button></span>'
+        ?'<span class="row"><input id="w_'+esc(c.id)+'" placeholder="источник-победитель" style="width:110px"><input id="b_'+esc(c.id)+'" placeholder="основание" style="width:130px"><button class="btn" data-cid="'+esc(c.id)+'" data-act="resolveConflict">Решить</button></span>'
         :'<span style="font-size:10px;color:var(--dim)">'+esc(c.resolution||'')+' · '+esc(c.resolved_by||'')+'<br>'+esc(c.basis||'')+'</span>';
       return '<tr><td class="mono">'+esc(c.id)+'</td><td class="mono">'+esc(c.object_id)+'.'+esc(c.field)+'</td><td class="mono" style="font-size:10px">'+vals+'</td><td><span class="st '+(c.status==='РЕШЕНО'?'st-g':'st-a')+'">'+esc(c.status)+'</span></td><td>'+act+'</td></tr>';
     }).join('')||'<tr><td colspan="5" style="color:var(--dim)">конфликтов нет</td></tr>';
@@ -964,7 +999,7 @@ async function loadScenarios(){
       '<td class="mono" style="font-size:9.5px">'+esc(JSON.stringify(x.params))+'</td>'+
       '<td><span class="st st-a">'+esc(x.marked)+'</span></td>'+
       '<td>'+(x.validated?'<span class="st st-g">проверен</span>':'<span class="st">нет</span>')+'</td>'+
-      '<td>'+(x.validated?'':'<button class="btn" data-sid="'+esc(x.id)+'" onclick="validateSc(this.dataset.sid)">Проверить (verify)</button>')+'</td></tr>').join('')
+      '<td>'+(x.validated?'':'<button class="btn" data-sid="'+esc(x.id)+'" data-act="validateSc">Проверить (verify)</button>')+'</td></tr>').join('')
       ||'<tr><td colspan="7" style="color:var(--dim)">сценариев нет</td></tr>';
   }catch(e){}
 }
@@ -1086,10 +1121,10 @@ async function vtLoadStages(){
     document.getElementById('vtStageBody').innerHTML=r.stages.map(st=>{
       const d=st.dimensions;
       const dims=['изделие','документация','испытания','комплект'].map(k=>
-        '<button class="btn" style="padding:1px 5px;font-size:9px;'+(d[k]?'border-color:var(--green);color:var(--green)':'')+'" data-sid="'+esc(st.id)+'" data-dim="'+esc(k)+'" data-val="'+(!d[k]?'1':'0')+'" onclick="vtMark(this.dataset.sid,this.dataset.dim,this.dataset.val===\'1\')">'+(d[k]?'✔ ':'')+esc(k)+'</button>').join(' ');
+        '<button class="btn" style="padding:1px 5px;font-size:9px;'+(d[k]?'border-color:var(--green);color:var(--green)':'')+'" data-sid="'+esc(st.id)+'" data-dim="'+esc(k)+'" data-val="'+(!d[k]?'1':'0')+'" data-act="vtMark">'+(d[k]?'✔ ':'')+esc(k)+'</button>').join(' ');
       const act=st.status==='Закрыт решением комиссии'
         ?'<span class="st st-g">комиссия: '+esc(st.commission_by||'')+'</span>'
-        :'<button class="btn" data-sid="'+esc(st.id)+'" onclick="vtCommission(this.dataset.sid)">Решение комиссии</button>'+(st.overdue?' <span class="st st-a">просрочен</span>':'');
+        :'<button class="btn" data-sid="'+esc(st.id)+'" data-act="vtCommission">Решение комиссии</button>'+(st.overdue?' <span class="st st-a">просрочен</span>':'');
       return '<tr><td class="mono">'+esc(st.id)+'<br><span style="font-size:9.5px;color:var(--dim)">'+esc(st.title||'')+'</span></td><td>'+dims+'</td><td><span class="st '+(st.status==='Открыт'?'st-a':'st-c')+'">'+esc(st.status)+'</span></td><td>'+act+'</td></tr>';
     }).join('')||'<tr><td colspan="4" style="color:var(--dim)">этапов нет</td></tr>';
   }catch(e){}
