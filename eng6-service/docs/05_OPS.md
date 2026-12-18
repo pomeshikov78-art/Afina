@@ -197,6 +197,7 @@ node integrations/erp_connector.mjs --from=examples/erp_export.json --dump-reque
 ```bash
 # последние 50 записей
 curl -s -H "Authorization: Bearer $KEY" localhost:8080/api/v1/audit?limit=50 | jq
+curl -s -H "Authorization: Bearer $KEY" localhost:8080/api/v1/audit/verify | jq
 
 # найти все запуски конкретного заказчика
 curl -s -H "Authorization: Bearer $KEY" \

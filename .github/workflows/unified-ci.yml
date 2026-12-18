@@ -32,7 +32,7 @@ jobs:
         run: python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tail -5
 
   line-b-node:
-    name: Линия B · ENG6-PLAN (Node 20, 131+ тестов + conformance + selfcheck + smoke)
+    name: Линия B · ENG6-PLAN (Node 20, 132+ теста + conformance + selfcheck + smoke)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

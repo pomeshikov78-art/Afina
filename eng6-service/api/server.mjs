@@ -10,6 +10,7 @@
  *   GET  /api/v1/meta         — контракт, лимиты, версия ядра
  *   GET  /api/v1/conformance  — протокол конформанса ENG6 (selfTest + регрессия)
  *   GET  /api/v1/audit        — журнал аудита (требование «Военпреда»)
+ *   GET  /api/v1/audit/verify — проверка хэш-цепочки журнала (R-08)
  *   GET  /healthz, /readyz    — liveness/readiness
  *   GET  /metrics             — Prometheus text exposition
  *   GET  /                    — UI (single-file, без внешних ресурсов)
@@ -25,7 +26,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { config, assertConfig } from './config.mjs';
 import { M, render as renderMetrics, snapshot as metricsSnapshot } from './metrics.mjs';
-import { logAudit, fingerprint, queryAudit, auditStats, closeAudit } from './audit.mjs';
+import { logAudit, fingerprint, queryAudit, auditStats, verifyAudit, closeAudit } from './audit.mjs';
 import { RateLimiter, Semaphore } from './ratelimit.mjs';
 import { TaskStore, TASK_STATE } from './tasks.mjs';
 import { WorkerPool } from './pool.mjs';
@@ -36,7 +37,7 @@ import { LIMITS } from '../core/schema.mjs';
 
 const FIXED_METRIC_ROUTES = new Set([
   'GET /healthz', 'GET /readyz', 'GET /metrics',
-  'GET /api/v1/meta', 'GET /api/v1/conformance', 'GET /api/v1/audit',
+  'GET /api/v1/meta', 'GET /api/v1/conformance', 'GET /api/v1/audit', 'GET /api/v1/audit/verify',
   'GET /api/v1/tasks', 'POST /api/v1/plan/sync', 'POST /api/v1/plan/async',
   'GET /', 'GET /index.html',
 ]);
@@ -131,6 +132,8 @@ export class ApiServer {
           return this._conformance(req, res, route, rid, started);
         case req.method === 'GET' && url.pathname === '/api/v1/audit':
           return this._audit(req, res, url, route, rid, started);
+        case req.method === 'GET' && url.pathname === '/api/v1/audit/verify':
+          return this._auditVerify(req, res, route, rid, started);
         case req.method === 'GET' && url.pathname === '/api/v1/tasks':
           return this._taskList(req, res, url, route, rid, started);
         case req.method === 'POST' && url.pathname === '/api/v1/plan/sync':
@@ -216,6 +219,7 @@ export class ApiServer {
         { method: 'GET', path: '/api/v1/meta', description: 'Контракт, лимиты, версия ядра', responses: [200] },
         { method: 'GET', path: '/api/v1/conformance', description: 'Протокол конформанса ENG6', responses: [200] },
         { method: 'GET', path: '/api/v1/audit', description: 'Журнал аудита (?limit=&requestId=&actor=)', responses: [200, 403] },
+        { method: 'GET', path: '/api/v1/audit/verify', description: 'Проверка хэш-цепочки аудита (R-08)', responses: [200, 403] },
         { method: 'GET', path: '/metrics', description: 'Метрики Prometheus', responses: [200] },
         { method: 'GET', path: '/healthz', description: 'Liveness', responses: [200] },
         { method: 'GET', path: '/readyz', description: 'Readiness', responses: [200, 503] },
@@ -244,6 +248,13 @@ export class ApiServer {
     const limit = clampInt(url.searchParams.get('limit'), 50, 1, 1000);
     const items = queryAudit({ limit, requestId: url.searchParams.get('requestId'), actor: url.searchParams.get('actor'), status: url.searchParams.get('status') });
     sendJson(res, 200, { total: items.length, stats: auditStats(), items });
+    return this._finish(req, res, route, rid, started, 200, 0);
+  }
+
+  _auditVerify(req, res, route, rid, started) {
+    if (!this._authorized(req, res, route, rid, started, { admin: true })) return undefined;
+    const result = verifyAudit();
+    sendJson(res, 200, result);
     return this._finish(req, res, route, rid, started, 200, 0);
   }
 

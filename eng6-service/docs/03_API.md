@@ -206,16 +206,33 @@ sync-слоты (`SYNC_BUSY`, в теле `suggest: POST /api/v1/plan/async`), `
   "sizes": { "nodes": 100000, "links": 352889, "demands": 2000 },
   "status": "PARTIAL", "computeMs": 870.7, "queueWaitMs": 11.3, "workerId": 1,
   "resultBytes": 215953, "service": "eng6-plan", "version": "1.0.0",
-  "env": "production", "pid": 42 }
+  "env": "production", "pid": 42, "prev_hash": "…", "hash": "…" }
 ```
 
 События: `plan_queued`, `plan_started`, `plan_finished`, `plan_failed`, `plan_rejected`,
 `rate_limited`, `queue_full`, `memory_backpressure`, `sync_overloaded`, `task_cancelled`,
 `internal_error`. **Тела запросов не логируются** (только SHA-256) — координаты
 являются охраняемыми данными; полное логирование включается только
-`ENG6_AUDIT_LOG_PAYLOAD=true` для отладки.
+`ENG6_AUDIT_LOG_PAYLOAD=true` для отладки. Каждая запись содержит `prev_hash`
+и `hash` (SHA-256 канонического JSON без поля `hash`), поэтому журнал образует
+хэш-цепочку; `prev_hash: null` — начало цепочки.
 
-### 2.8 `GET /metrics` · `GET /healthz` · `GET /readyz` · `GET /`
+### 2.8 `GET /api/v1/audit/verify`
+
+Проверка целостности журнала (admin; `403` без прав). Читает архивы `.N…1` и
+current, проверяет `hash` и связь `prev_hash`, возвращает `200`:
+
+```jsonc
+{ "ok": true, "checked": 128, "legacy": 0, "files": 5,
+  "baseline_hash": null, "last_hash": "…", "broken_at": null }
+```
+
+`ok:false` и `broken_at:{file,line,reason}` — журнал изменён или повреждён
+(`hash_mismatch`, `prev_hash_mismatch`, `invalid_json`, `incomplete_chain_fields`).
+Записи без `hash/prev_hash` (старые версии) считаются `legacy` и не входят в
+цепочку; ротация сохраняет непрерывность между архивами.
+
+### 2.9 `GET /metrics` · `GET /healthz` · `GET /readyz` · `GET /`
 
 Prometheus text exposition 0.0.4; liveness (состояние пула и память);
 readiness (`503`, если воркеры не готовы или очередь переполнена); UI.

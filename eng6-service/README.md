@@ -154,6 +154,8 @@ mode, taskId, actor, clientId, requestId, inputSha256, inputBytes, sizes,
 status, computeMs, queueWaitMs, workerId, resultBytes, httpStatus`. Тела запросов
 **не** логируются (только SHA-256 канонического JSON) — координаты являются
 охраняемыми данными. В production журнал недоступен без аутентификации.
+Записи связаны хэш-цепочкой (`prev_hash`/`hash`); `GET /api/v1/audit/verify`
+проверяет её по архивам и current, `legacy`-записи старых версий не входят в цепочку.
 
 ## 6. Что изменилось относительно исходной постановки
 

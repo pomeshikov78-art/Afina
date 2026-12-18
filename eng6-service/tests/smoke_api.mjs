@@ -89,6 +89,8 @@ log('async flood:', codes.join(','));
 
 r = await j('GET', '/api/v1/audit?limit=5');
 log('audit', r.status, 'items', r.body.total, 'stats', JSON.stringify(r.body.stats));
+r = await j('GET', '/api/v1/audit/verify');
+log('audit verify', r.status, 'ok=', r.body.ok, 'checked', r.body.checked, 'legacy', r.body.legacy, 'broken', JSON.stringify(r.body.broken_at));
 r = await j('GET', '/metrics');
 const mtext = String(r.body);
 log('metrics', r.status, 'lines', mtext.split('\n').length, '| plan_total:', mtext.includes('eng6_plan_total'), '| queue_length:', mtext.includes('eng6_queue_length'), '| histogram:', mtext.includes('eng6_plan_duration_ms_bucket'));
