@@ -36,6 +36,7 @@ class Passport:
     warnings: List[str] = field(default_factory=list)
     applicability: Optional[Dict] = None
     uncertainty_db: Optional[Dict[str, float]] = None
+    uncertainty_source: Optional[Dict] = None   # R-11: метод/версия/входы бюджета
     results_ref: Optional[str] = None
     reproducibility: Optional[Dict] = None
 
@@ -52,13 +53,15 @@ class Passport:
                          "backend": "CPU-reference (абстракция ARC-002: Vulkan/CUDA/OpenCL — целевые)"},
             started_at=time.time())
 
-    def finish(self, status="done", results_ref=None, warnings=None, applicability=None, uncertainty_db=None):
+    def finish(self, status="done", results_ref=None, warnings=None, applicability=None,
+               uncertainty_db=None, uncertainty_source=None):
         self.finished_at = time.time()
         self.status = status
         self.results_ref = results_ref
         if warnings: self.warnings.extend(warnings)
         self.applicability = applicability
         self.uncertainty_db = uncertainty_db
+        self.uncertainty_source = uncertainty_source
         return self
 
     def duration_s(self) -> float:

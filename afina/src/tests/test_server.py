@@ -111,6 +111,10 @@ class ServerE2E(unittest.TestCase):
         # ENG-001: паспорт с версиями и хэшем входов; MOD-005: 4 компонента неопределённости
         self.assertTrue(p["inputs_hash"])
         self.assertEqual(set(p["uncertainty_db"]), {"data", "numeric", "model_params", "physical_model"})
+        # R-11: бюджет помечен как экспертная априорная оценка с версией/входами
+        self.assertEqual(p["uncertainty_source"]["kind"], "expert_prior")
+        self.assertEqual(p["uncertainty_source"]["version"], "1.0.0")
+        self.assertEqual(p["uncertainty_source"]["inputs"]["model"], "OKUMURA_HATA")
         self.assertEqual(p["function"], "RF-03")
         self.assertIn("grid", res)
 

@@ -166,6 +166,24 @@ class CoverageResult:
     preliminary: bool = True           # маркировка достоверности
 
 
+UNCERTAINTY_VERSION = "1.0.0"
+
+
+def uncertainty_source(model_key: str = "SPM", env: str = "urban", f_mhz: float = 900.0,
+                       max_distance_km: float = 1.0) -> Dict:
+    """R-11: происхождение бюджета неопределённости для паспорта.
+
+    Это явно помеченная экспертная априорная оценка (1σ), а не результат
+    измерений/метрологической аттестации. Версия и входы фиксируются, чтобы
+    значение нельзя было выдать за «магическую константу».
+    """
+    return {"kind": "expert_prior", "method": "1σ budget; RSS вычисляет вызывающий",
+            "module": "afina.eng6.rf.uncertainty_budget", "version": UNCERTAINTY_VERSION,
+            "inputs": {"model": str(model_key).upper(), "env": str(env).lower(),
+                       "f_mhz": float(f_mhz), "max_distance_km": float(max_distance_km)},
+            "note": "инженерная априорная оценка; физическая валидация на измерениях не выполнялась"}
+
+
 def uncertainty_budget(model_key: str = "SPM", env: str = "urban", f_mhz: float = 900.0,
                        max_distance_km: float = 1.0) -> Dict[str, float]:
     """P1-10: компоненты неопределённости — расчёт из модели/среды/дальности.

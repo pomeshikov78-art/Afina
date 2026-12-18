@@ -145,7 +145,12 @@ class AfinaApp:
         step = max(1, len(r.rx_dbm) // 120)
         grid = [row[::step] for row in r.rx_dbm[::step]]
         p.finish(status="done", results_ref=None,
-                 applicability={"model_domain_ok": True, "assumptions": r.assumptions}, uncertainty_db=r.uncertainty_db)
+                 applicability={"model_domain_ok": True, "assumptions": r.assumptions},
+                 uncertainty_db=r.uncertainty_db,
+                 uncertainty_source=rf.uncertainty_source(
+                     payload.get("model", "SPM"), payload.get("env", "urban"),
+                     stations[0].f_mhz if stations else 900.0,
+                     max(payload["width_m"], payload["height_m"]) / 1000.0))
         res = {"coverage_pct": r.coverage_pct, "threshold_dbm": r.threshold_dbm,
                "grid": [[round(v, 1) for v in row] for row in grid], "grid_step": step,
                "cell_m": r.cell_m, "assumptions": r.assumptions,
@@ -158,8 +163,10 @@ class AfinaApp:
         p = Passport.new("RF-07", "LINK_BUDGET", "1.0.0", "Engineering", "L1", payload)
         res = lb.result(); res["passport"] = None
         # P1-10: неопределённость — из бюджета модели/полосы, не константы.
+        f_mhz = max(1.0, lb.bandwidth_hz / 1e6)
         p.finish(status="done", uncertainty_db=rf.uncertainty_budget(
-            "NOISE_FLOOR", f_mhz=max(1.0, lb.bandwidth_hz / 1e6), max_distance_km=1.0))
+            "NOISE_FLOOR", f_mhz=f_mhz, max_distance_km=1.0),
+            uncertainty_source=rf.uncertainty_source("NOISE_FLOOR", f_mhz=f_mhz, max_distance_km=1.0))
         res["passport"] = p.to_dict()
         self._save_calc(p, payload, res)
         return res
