@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   line-a-python:
-    name: Линия A · «Афина» (Python 3.11, 151+ тестов)
+    name: Линия A · «Афина» (Python 3.11, 155+ тестов)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -106,4 +106,8 @@ jobs:
       - name: "platform (python:3.11-slim, non-root, healthcheck)"
         run: docker build -f unified/deploy/Dockerfile.platform -t afina/platform:ci .
       - name: compose-конфигурация валидна
+        env:
+          # compose требует эти секреты через ${VAR:?}; в CI подставляем явные тестовые значения
+          AFINA_BOOTSTRAP_TOKEN: ci-bootstrap-token
+          GRAFANA_ADMIN_PASSWORD: ci-grafana-password
         run: docker compose -f unified/deploy/docker-compose.unified.yml config --quiet
