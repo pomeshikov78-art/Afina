@@ -3,7 +3,7 @@
 Версионирование: /api/v1/... Идемпотентность: PUT/POST с client_id не создаёт дубликатов
 (INT-002). Все действия — через RBAC и аудит. Тяжёлые расчёты — через очередь (ARC-003).
 """
-import hashlib, json, math, os, re, secrets, sqlite3, sys, time, threading
+import hashlib, json, math, os, re, secrets, sqlite3, ssl, sys, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.parse
 from urllib.parse import urlparse, parse_qs, unquote
@@ -1499,6 +1499,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        if getattr(self.app, "tls_enabled", False):
+            self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         self.end_headers()
         self.wfile.write(b)
 
@@ -1526,6 +1528,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "SAMEORIGIN")
                 self.send_header("Referrer-Policy", "no-referrer")
+                if getattr(self.app, "tls_enabled", False):
+                    self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
                 self.end_headers(); self.wfile.write(data)
                 return
         if method == "GET" and u_path in ("/workspace", "/workspace.html"):
@@ -1549,6 +1553,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
+            if getattr(self.app, "tls_enabled", False):
+                self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
             self.end_headers(); self.wfile.write(data)
             return
         if method == "GET" and u_path == "/healthz":
@@ -1638,15 +1644,43 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def create_server(db_path="data/afina.db", host="127.0.0.1", port=8470, requirements_path=None,
-                  tz_path=None, ai_enabled=True):
+                  tz_path=None, ai_enabled=True, tls_cert=None, tls_key=None,
+                  tls_ca=None, tls_require_client=None):
+    """Создать HTTP(S)-сервер.
+
+    R-12: TLS/mTLS включается только явно (аргументы или AFINA_TLS_CERT/KEY/CA).
+    Без сертификата поведение прежнее — локальный HTTP-контур. При TLS
+    добавляется HSTS; при AFINA_TLS_REQUIRE_CLIENT=1 обязателен клиентский
+    сертификат, подписанный CA.
+    """
     global _START_TIME
     if _START_TIME is None:
         import time as _t
         _START_TIME = _t.time()          # для afina_uptime_seconds (/metrics, UNIF-19)
+    tls_cert = tls_cert or os.environ.get("AFINA_TLS_CERT")
+    tls_key = tls_key or os.environ.get("AFINA_TLS_KEY")
+    tls_ca = tls_ca or os.environ.get("AFINA_TLS_CA")
+    if tls_require_client is None:
+        tls_require_client = os.environ.get("AFINA_TLS_REQUIRE_CLIENT", "").lower() in ("1", "true", "yes", "on")
     app = AfinaApp(db_path=db_path, requirements_path=requirements_path, tz_path=tz_path, ai_enabled=ai_enabled)
+    app.tls_enabled = bool(tls_cert)
     Handler.app = app
     Handler.routes = app.routes()
     httpd = ThreadingHTTPServer((host, port), Handler)
+    if tls_cert:
+        if not tls_key:
+            httpd.server_close()
+            raise ValueError("TLS: AFINA_TLS_KEY/--tls-key обязателен вместе с сертификатом")
+        if tls_require_client and not tls_ca:
+            httpd.server_close()
+            raise ValueError("TLS: для mTLS нужен AFINA_TLS_CA/--tls-ca")
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(tls_cert, tls_key)
+        if tls_ca:
+            ctx.load_verify_locations(tls_ca)
+            ctx.verify_mode = ssl.CERT_REQUIRED if tls_require_client else ssl.CERT_OPTIONAL
+        httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
     return httpd, app
 
 
@@ -1659,8 +1693,15 @@ if __name__ == "__main__":
     ap.add_argument("--requirements", default=None)
     ap.add_argument("--tz", default=None, help="путь к Афина_Техническое_задание.md для индекса RAG")
     ap.add_argument("--no-ai", action="store_true", help="полностью отключить ИИ-слой (AI-003); ГИС и расчёты работают штатно")
+    ap.add_argument("--tls-cert", default=None, help="PEM-сертификат для HTTPS (или AFINA_TLS_CERT)")
+    ap.add_argument("--tls-key", default=None, help="PEM-ключ для HTTPS (или AFINA_TLS_KEY)")
+    ap.add_argument("--tls-ca", default=None, help="CA для mTLS (или AFINA_TLS_CA)")
+    ap.add_argument("--tls-require-client", action="store_true", help="требовать клиентский сертификат (mTLS)")
     a = ap.parse_args()
-    httpd, app = create_server(a.db, a.host, a.port, a.requirements, tz_path=a.tz, ai_enabled=not a.no_ai)
-    print(f"Афина API v{VERSION}: http://{a.host}:{a.port}{API} (БД: {a.db}) — локально, без внешних обращений"
+    httpd, app = create_server(a.db, a.host, a.port, a.requirements, tz_path=a.tz, ai_enabled=not a.no_ai,
+                               tls_cert=a.tls_cert, tls_key=a.tls_key, tls_ca=a.tls_ca,
+                               tls_require_client=a.tls_require_client or None)
+    scheme = "https" if app.tls_enabled else "http"
+    print(f"Афина API v{VERSION}: {scheme}://{a.host}:{a.port}{API} (БД: {a.db}) — локально, без внешних обращений"
           + ("" if not a.no_ai else " [ИИ-слой ОТКЛЮЧЁН: AI-003]"))
     httpd.serve_forever()

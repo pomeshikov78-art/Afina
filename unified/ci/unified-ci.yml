@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   line-a-python:
-    name: Линия A · «Афина» (Python 3.11, 157+ тестов)
+    name: Линия A · «Афина» (Python 3.11, 158+ тестов)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -103,6 +103,8 @@ class ServerE2E(unittest.TestCase):
                 break
             time.sleep(0.25)
         self.assertEqual(st["status"], "done", st.get("error"))
+        # R-03: status=done обязан означать уже опубликованный результат
+        self.assertTrue(st.get("result_available"), st)
         res = st["result"]
         self.assertGreater(res["coverage_pct"], 0)
         p = res["passport"]

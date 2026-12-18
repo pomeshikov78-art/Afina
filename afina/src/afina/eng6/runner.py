@@ -84,10 +84,16 @@ class CalcQueue:
                 if handler is None:
                     raise RuntimeError(f"обработчик «{job.function}» не зарегистрирован — запуск невозможен (тихая подмена запрещена)")
                 res = handler(job.payload, progress_cb=lambda p: self._set_progress(jid, p))
-                job.status = "done"; job.progress = 1.0
-                job.result_ref = self._store_result(jid, res)
-                if isinstance(res, dict) and "passport" in res:
-                    job.passport_ref = res["passport"]
+                # P1-06/R-03: сначала сохраняем результат и ссылки, только потом
+                # публикуем status=done. Иначе GET может увидеть done с ещё
+                # пустым result_ref и вернуть пустой result (гонка наблюдателя).
+                result_ref = self._store_result(jid, res)
+                with self.lock:
+                    job.result_ref = result_ref
+                    if isinstance(res, dict) and "passport" in res:
+                        job.passport_ref = res["passport"]
+                    job.progress = 1.0
+                    job.status = "done"
             except Exception as e:
                 job.status = "error"
                 job.error = f"{type(e).__name__}: {e}"
