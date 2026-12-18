@@ -47,7 +47,7 @@ C:\Program Files\AfinaUnified\
 1. **SEC-002**: sha256 всех 194 файлов против манифеста — подмена/утеря → отказ + сообщение;
 2. порты 8080/8470 (заняты → свободные); движок — subprocess `node.exe api/main.mjs`;
 3. платформа — в процессе (create_server + сид каталога, как штатный загрузчик линии A);
-4. ожидание `/healthz` обоих → браузер: `workspace.html?engine=…&platform=…`;
+4. ожидание `/healthz` обоих → браузер: `/workspace?platform=…`;
 5. данные — в `%LOCALAPPDATA%\AfinaUnified\` (БД, журналы, pid, аудит-леджер):
    Program Files на запись недоступен — это осознанное разделение.
 

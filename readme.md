@@ -8,7 +8,7 @@
 
 | Раздел | Что это | Стек | Статус |
 |---|---|---|---|
-| [`afina/`](afina/) | **Линия A** — СПО «Афина NextGen»: платформа по ТЗ.АФИНА.11.0 (ГОСТ 34.602-2020) — ГИС, каталог средств связи 1940–2036, ОШС, цифровые двойники DT-0…5, RBAC, аудит-хэш-цепочка, ИИ-RAG, ВТ-профиль, геймификация, веб-клиент WebGL, демо-линия v1–v12 | Python 3.11, **stdlib-only** | Рубежи G0–G5 закрыты; **153/153** тестов; проект акта «РЕКОМЕНДУЕТСЯ К ПРИЁМКИ» |
+| [`afina/`](afina/) | **Линия A** — СПО «Афина NextGen»: платформа по ТЗ.АФИНА.11.0 (ГОСТ 34.602-2020) — ГИС, каталог средств связи 1940–2036, ОШС, цифровые двойники DT-0…5, RBAC, аудит-хэш-цепочка, ИИ-RAG, ВТ-профиль, геймификация, веб-клиент WebGL, демо-линия v1–v12 | Python 3.11, **stdlib-only** | Рубежи G0–G5 закрыты; **155/155** тестов; проект акта «РЕКОМЕНДУЕТСЯ К ПРИЁМКИ» |
 | [`eng6-service/`](eng6-service/) | **Линия B** — ENG6-PLAN: промышленный вычислительный сервис планирования (MILP: ресурсы/маршруты/расписание) вокруг вендора ENG6 v5.1.0 (151 модель MLIB), извлечённого из `comms_planner_v8.0_headless.html` | Node.js ≥ 20.11, **0 зависимостей** | **131/131** тестов; conformance 33+5; selfcheck 21/21; 10⁵ узлов за ~40–47 с |
 | [`unified/`](unified/) | **Единая программа**: интеграционный мост, кросс-верификация ядер, единые данные/аудит/очередь/RTM/манифест/CI/deploy, единое рабочее место (UI PoC) | Python + Node, stdlib/zero-deps | Фаза 1 — ключевые контуры закрыты; **91/91** тест моста; все протоколы в `unified/protocols/` |
 
@@ -69,16 +69,19 @@ cd unified/scripts && ./start_stack.sh && cd ../..      # Windows: две ком
 #    cd eng6-service && node api/main.mjs                                    (контур, порт 8080)
 #    cd afina/src && python -m afina.server.app --db ../data/afina.db --port 8470   (платформа)
 
-# 4. Открыть в браузере ЕДИНОЕ РАБОЧЕЕ МЕСТО (HTML, который обращается к серверам):
-#    unified/ui/workspace.html  (просто открыть файлом — оба API разрешают CORS)
-#      • правая панель: «Демо-сценарий» → «▶ Рассчитать план» — карта/маршруты/волны (запросы к :8080);
-#      • левая панель: клиент платформы во фрейме (:8470); ПЕРВЫЙ вход = bootstrap администратора;
+# 4. Открыть в браузере ЕДИНОЕ РАБОЧЕЕ МЕСТО (отдаётся платформой, same-origin):
+#    http://127.0.0.1:8470/workspace?platform=http://127.0.0.1:8470
+#      • правая панель: «Демо-сценарий» → «▶ Рассчитать план» — PLAN-01 через Platform API;
+#        карта/маршруты/волны строятся из GET /api/v1/plan/runs/{run_id}, прямого :8080 нет;
+#      • левая панель: клиент платформы во фрейме; ПЕРВЫЙ вход = bootstrap администратора;
 #      • после входа в платформе: «⤓ Из платформы» — обстановка перенесётся в модуль планирования.
+#    Файл unified/ui/workspace.html сохранён для просмотра/офлайн-разработки, но продуктовый
+#    путь — /workspace: CSP платформы разрешает фрейм только с того же origin.
 #    Отдельно: клиент платформы http://127.0.0.1:8470/ · планировщик линии B http://127.0.0.1:8080/
 
 # 5. (Опционально) полная автоматическая регрессия — 66 тестов моста + наборы обеих линий
 cd unified/bridge && python3 -m unittest discover -s tests -p "test_*.py"    # 91/91 (live-тесты сами поднимают серверы)
-cd ../../afina/src && python3 -m unittest discover -s tests -p "test_*.py"   # 153/153
+cd ../../afina/src && python3 -m unittest discover -s tests -p "test_*.py"   # 155/155
 cd ../../eng6-service && npm install && npm test                              # 131/131 (+ npm run selfcheck → 21/21)
 
 # 6. Остановить стек
@@ -93,15 +96,16 @@ cd ../../eng6-service && npm install && npm test                              # 
 приёмки на Windows-стенде — `unified/installer/README.md`. Исполнение .exe в Linux-песочнице
 не проверяется (Wine нет) — статус честный: сборка/структура/манифест подтверждены, запуск — на стенде.
 
-**Docker-вариант** (на стенде с Docker): `docker compose -f unified/deploy/docker-compose.unified.yml up -d --build`
-→ platform :8470 · engine :8080 · Prometheus :9090 · Grafana :3000 (admin/afina-demo).
+**Docker-вариант** (на стенде с Docker): задать `AFINA_BOOTSTRAP_TOKEN` и `GRAFANA_ADMIN_PASSWORD`,
+затем `docker compose -f unified/deploy/docker-compose.unified.yml up -d --build`
+→ platform :8470 · engine :8080 · Prometheus :9090 · Grafana :3000 (пароль из env).
 
 ### Быстрый старт (проверочные прогоны единой программы)
 
 ```bash
 # Стек целиком (нужны node ≥ 20.11, python ≥ 3.11; Docker не требуется)
 cd unified/scripts && ./start_stack.sh        # engine :8080 + platform :8470
-# Единое рабочее место (PoC): открыть unified/ui/workspace.html в браузере
+# Единое рабочее место: http://127.0.0.1:8470/workspace?platform=http://127.0.0.1:8470
 # Все проверки единой программы:
 cd unified/bridge && python3 -m unittest discover -s tests -p "test_*.py"   # 91/91
 python3 xverify.py && cd ../scripts && python3 demo_e2e.py
@@ -162,7 +166,7 @@ cd ../rtm && python3 build_unified_rtm.py && python3 build_unified_manifest.py
   3. клиент: postMessage-мост `afina:ready`/`afina:scenario-request`/`afina:scenario` (токен сессии через мост НЕ передаётся); приёмник в workspace.html — анкор-конверсия метрических сцен, авто-линии только явным чекбоксом;
   4. **фикс критического дефекта OBS-12**: SyntaxError в строке 1109 клиента (модуль миссий v11) обнулял ВЕСЬ JS — клиент в браузере не работал, хотя HTTP-смоуки линии A (19/19, 26/26) это не ловили; добавлен постоянный регрессионный барьер `node --check`;
 * **миграционный комплект PostgreSQL (UNIF-22)**: DDL `schema_unified_postgres.sql` (JSONB/FK/индексы) + `pg_export.py` — детерминированный экспорт SQLite→SQL (идемпотентный, леджер с архивами ротации, отказ при дубле seq) + sha256-манифест с verify (4 теста);
-* **сухая валидация deploy (UNIF-23)**: `validate_deploy.py` — 18/18 проверок PASS без Docker (compose-контексты, volume-пути, depends_on, цели Prometheus, COPY-источники);
+* **сухая валидация deploy (UNIF-23)**: `validate_deploy.py` — 20/20 проверок PASS без Docker (compose-контексты, volume-пути, depends_on, цели Prometheus, COPY-источники);
 * тесты моста: 55 → **66**; RTM: 178 → **183** (123 подтверждено); манифест COMPLETE (C: 36/36);
 * регрессия: линия A 145/145 (×3 после правок) · линия B 125/125+21/21+smoke · мост 66/66 · XVER ALIGNED PASS · E2E PASS.
 

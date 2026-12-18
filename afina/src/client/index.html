@@ -1209,9 +1209,40 @@ async function unifiedSendScenario(){
   unifiedPost(payload);
   toast('Обстановка передана в единое рабочее место', 'ok');
 }
+async function unifiedRunPlan(d) {
+  const requestId = d.requestId || ('plan-' + Date.now().toString(36));
+  const post = (type, payload) => unifiedPost({ type, payload: Object.assign({ requestId }, payload) });
+  if (!TOKEN) return post('afina:plan-result', { status: 'ERROR',
+    error: 'сессия платформы не открыта — войдите во фрейме платформы' });
+  try {
+    const job = await api('POST', '/calc', { function: 'PLAN-01', request: d.scenario,
+                                              client_id: d.clientId || requestId });
+    post('afina:plan-progress', { job_id: job.job_id, status: 'queued' });
+    let st = null;
+    for (let i = 0; i < 600; i++) {
+      st = await api('GET', '/calc/' + encodeURIComponent(job.job_id));
+      if (st.status === 'done' || st.status === 'error') break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (!st || st.status !== 'done') {
+      return post('afina:plan-result', { status: 'ERROR', job_id: job.job_id,
+        error: (st && st.error) || 'задание PLAN-01 не завершилось за 120 с' });
+    }
+    const result = st.result || {};
+    let detail = null;
+    if (result.run_id) {
+      try { detail = await api('GET', '/plan/runs/' + encodeURIComponent(result.run_id)); }
+      catch (e) { /* старый сервер без read-model — отдаём краткий результат */ }
+    }
+    post('afina:plan-result', { status: 'done', job_id: job.job_id, result, detail });
+  } catch (e) {
+    post('afina:plan-result', { status: 'ERROR', error: String(e.message || e) });
+  }
+}
 window.addEventListener('message', (ev) => {
   const d = ev.data || {};
   if (d.type === 'afina:scenario-request') unifiedSendScenario();
+  if (d.type === 'afina:plan-request') unifiedRunPlan(d);
 });
 if (unifiedIsEmbedded()) unifiedPost({type: 'afina:ready'});
 

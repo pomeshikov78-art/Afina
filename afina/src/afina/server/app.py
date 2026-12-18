@@ -225,6 +225,7 @@ class AfinaApp:
         add("DELETE", "/locks", self.r_unlock, op="edit_models_cond")
         add("POST", "/calc", self.r_calc_submit, op="run_calc")
         add("GET", "/calc/(.*)", self.r_calc_get)
+        add("GET", "/plan/runs/([^/]+)", self.r_plan_run)
         add("GET", "/queue", self.r_queue)
         add("GET", "/notifications", self.r_ntf_list)
         add("POST", "/notifications/(\\d+)/advance", self.r_ntf_advance, op="notification_advance")
@@ -478,6 +479,98 @@ class AfinaApp:
             with open(result_ref, encoding="utf-8") as f:
                 d["result"] = json.load(f)
         return 200, d
+
+    def r_plan_run(self, s, body, run_id=None):
+        """R-05: read-model прогона PLAN-01 из таблиц К-03 платформы.
+
+        Очередь хранит только краткий результат задания; полный план нужен
+        рабочему месту, поэтому отдаём его из персистентного plan_runs, не
+        раскрывая пути файлов. Только чтение, RBAC read, без прямого ENG6.
+        """
+        def jload(value, default):
+            try:
+                return json.loads(value) if value else default
+            except (TypeError, ValueError):
+                return default
+
+        try:
+            head = s.app.store.q("SELECT * FROM plan_runs WHERE run_id=?", (run_id,))
+            if not head:
+                return 404, {"error": "прогон PLAN-01 не найден"}
+            row = head[0]
+            maps = s.app.store.q("SELECT * FROM map_object WHERE run_id=? ORDER BY rowid", (run_id,))
+            links = s.app.store.q("SELECT * FROM link_line WHERE run_id=? ORDER BY rowid", (run_id,))
+            rejected = s.app.store.q("SELECT * FROM link_rejected WHERE run_id=? ORDER BY rowid", (run_id,))
+            routes = s.app.store.q("SELECT * FROM route WHERE run_id=? ORDER BY rowid", (run_id,))
+            waves = s.app.store.q("SELECT * FROM deployment_wave WHERE run_id=? ORDER BY wave_index, rowid", (run_id,))
+            sched = s.app.store.q("SELECT * FROM schedule_summary WHERE run_id=? LIMIT 1", (run_id,))
+            issues = s.app.store.q("SELECT * FROM issue WHERE run_id=? ORDER BY rowid", (run_id,))
+            mrows = s.app.store.q("SELECT * FROM metrics WHERE run_id=? LIMIT 1", (run_id,))
+        except Exception:  # таблицы К-03 создаются только вместе с мостом
+            return 404, {"error": "прогон PLAN-01 не найден (мост не подключён)"}
+
+        metrics = jload(mrows[0].get("metrics_json"), {}) if mrows else {}
+        schedule = {}
+        if sched:
+            sr = sched[0]
+            schedule = {"makespanMin": sr.get("makespan_min"), "crews": sr.get("crews"),
+                        "crewUtilPct": sr.get("crew_util_pct"),
+                        "criticalPath": jload(sr.get("critical_path_json"), [])}
+        schedule["waves"] = [{
+            "index": w.get("wave_index"), "tStartMin": w.get("t_start_min"),
+            "tEndMin": w.get("t_end_min"), "crewsUsed": w.get("crews_used"),
+            "items": jload(w.get("items_json"), []),
+        } for w in waves]
+
+        deployed = [{
+            "nodeId": r.get("object_id"), "nodeType": r.get("object_type"),
+            "unitId": r.get("unit_id"), "condition": r.get("condition"),
+            "lat": r.get("geo_lat"), "lng": r.get("geo_lng"), "cost": r.get("cost"),
+            "wave": r.get("wave_index"), "startMin": r.get("start_min"),
+        } for r in maps]
+        active = [{
+            "id": r.get("line_id"), "from": r.get("a"), "to": r.get("b"),
+            "type": r.get("kind"), "distKm": r.get("length_km"),
+            "marginDb": r.get("margin_db"), "capacityKbps": r.get("capacity_kbps"),
+            "loadKbps": r.get("load_kbps"), "utilPct": r.get("util_pct"),
+            "delayMs": r.get("delay_ms"), "availabilityPct": r.get("availability_pct"),
+            "cost": r.get("cost"), "role": r.get("role"),
+        } for r in links]
+        bad = [{
+            "id": r.get("line_id"), "from": r.get("a"), "to": r.get("b"),
+            "type": r.get("kind"), "code": r.get("code"), "reason": r.get("reason"),
+            "marginDb": r.get("margin_db"),
+        } for r in rejected]
+        route_rows = [{
+            "demandId": r.get("demand_id"), "status": r.get("status"),
+            "grantedKbps": r.get("granted_kbps"), "deficitKbps": r.get("deficit_kbps"),
+            "delayMs": r.get("delay_ms"), "hops": r.get("hops"),
+            "reason": r.get("reason"), "redundant": bool(r.get("redundant")),
+            "path": jload(r.get("path_nodes_json"), []),
+            "links": jload(r.get("path_lines_json"), []),
+        } for r in routes]
+
+        return 200, {
+            "run_id": row.get("run_id"),
+            "created_at": row.get("created_at"),
+            "status": row.get("status"),
+            "passport": jload(row.get("passport_json"), {}),
+            "metrics": metrics,
+            "core": {"engineVersion": row.get("engine_backend"),
+                     "engineSha256": row.get("engine_core_sha256")},
+            "topology": {"nodes": [{
+                "id": d["nodeId"], "type": d["nodeType"], "name": d["nodeId"],
+                "lat": d["lat"], "lng": d["lng"],
+            } for d in deployed]},
+            "plan": {"deployedUnits": deployed, "activeLinks": active,
+                     "rejectedLinks": bad, "routes": route_rows, "schedule": schedule},
+            "diagnostics": {"issues": [{
+                "sev": r.get("sev"), "code": r.get("code"), "message": r.get("message"),
+            } for r in issues]},
+            "tables": {"map_object": len(maps), "link_line": len(links),
+                       "link_rejected": len(rejected), "route": len(routes),
+                       "deployment_wave": len(waves), "issues": len(issues)},
+        }
 
     def r_queue(self, s, body):
         snap = s.app.queue.snapshot()
@@ -1335,19 +1428,46 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and u_path in ("/", "/index.html"):
             p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "client", "index.html")
             if os.path.exists(p):
-                data = open(p, "rb").read()
+                with open(p, "rb") as f:
+                    data = f.read()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(data)))
+                # R-05: платформа встраивается во фрейм единого рабочего места
+                # только с того же origin (/workspace), не с произвольного сайта.
                 self.send_header("Content-Security-Policy",
                                  "default-src 'self'; script-src 'self' 'unsafe-inline'; "
                                  "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                                 "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
+                                 "connect-src 'self'; frame-ancestors 'self'; base-uri 'self'")
                 self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("X-Frame-Options", "SAMEORIGIN")
                 self.send_header("Referrer-Policy", "no-referrer")
                 self.end_headers(); self.wfile.write(data)
                 return
+        if method == "GET" and u_path in ("/workspace", "/workspace.html"):
+            # R-05 шаг 3: рабочее место отдаётся платформой same-origin, поэтому
+            # iframe платформы не требует ослабления CSP до file:/произвольных origin.
+            here = os.path.dirname(os.path.abspath(__file__))
+            candidates = [os.environ.get("AFINA_WORKSPACE_PATH", ""),
+                          os.path.join(here, "..", "..", "..", "..", "unified", "ui", "workspace.html"),
+                          os.path.join(here, "..", "..", "unified", "ui", "workspace.html")]
+            wp = next((os.path.abspath(c) for c in candidates if c and os.path.isfile(c)), None)
+            if not wp:
+                return self._json(404, {"error": "workspace.html не найден в поставке"})
+            with open(wp, "rb") as f:
+                data = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                             "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                             "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers(); self.wfile.write(data)
+            return
         if method == "GET" and u_path == "/healthz":
             return self._json(200, {"status": "ok", "version": VERSION, "external_calls": 0})
         if method == "GET" and u_path == "/readyz":

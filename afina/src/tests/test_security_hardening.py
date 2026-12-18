@@ -140,6 +140,75 @@ class SecurityHardeningE2E(unittest.TestCase):
         self.assertIn("esc(a.user_login)", html)
         self.assertNotIn("'+o.name+'", html)
 
+    def test_05_plan_run_read_model(self):
+        """R-05: рабочее место читает полный план из платформы, не из ENG6."""
+        bridge = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..",
+                                              "unified", "bridge"))
+        sys.path.insert(0, bridge)
+        import platform_db
+
+        if not self.app.store.q("SELECT id FROM users WHERE login='admin'"):
+            call("POST", "/register", {"login": "admin", "password": "s3cr3t!",
+                                       "role": "Администратор системы"}, expect=200)
+        token = call("POST", "/login", {"login": "admin", "password": "s3cr3t!"},
+                     expect=200)[1]["token"]
+
+        response = {
+            "status": "PARTIAL",
+            "metrics": {"grade": "B", "demandsSatisfied": 1, "demandsTotal": 1},
+            "core": {"engineVersion": "5.1.0", "engineSha256": "a" * 64},
+            "plan": {"deployedUnits": [{"nodeId": "N1", "nodeType": "cp", "unitId": "U1",
+                                        "condition": "green", "lat": 55.7, "lng": 37.6,
+                                        "cost": 10, "wave": 0, "startMin": 0}],
+                     "activeLinks": [], "rejectedLinks": [],
+                     "routes": [], "schedule": {"makespanMin": 5}},
+            "diagnostics": {"issues": []},
+        }
+        tables = {
+            "map_object": [{"object_id": "N1", "object_type": "cp", "unit_id": "U1",
+                            "condition": "green", "geo_lat": 55.7, "geo_lng": 37.6,
+                            "cost": 10, "wave_index": 0, "start_min": 0}],
+            "link_line": [], "link_rejected": [], "route": [],
+            "deployment_wave": [{"wave_index": 0, "t_start_min": 0, "t_end_min": 5,
+                                 "duration_min": 5, "crews_used": 1,
+                                 "items": [{"nodeId": "N1"}]}],
+            "schedule_summary": [{"makespan_min": 5, "crews": 1, "crew_util_pct": 50,
+                                  "critical_path": ["N1"]}],
+            "issues": [{"sev": "warn", "code": "T", "message": "test"}],
+            "metrics": [{"grade": "B", "demandsSatisfied": 1}],
+        }
+        conn = platform_db.connect(self.app.store.path)
+        try:
+            platform_db.save_run(conn, "RUN-T1", {"topology": {"nodes": []}}, response,
+                                 {"run_id": "RUN-T1", "status": "done"}, tables)
+        finally:
+            conn.close()
+
+        code, out = call("GET", "/plan/runs/RUN-T1", token=token, expect=200)
+        self.assertEqual(code, 200)
+        self.assertEqual(out["run_id"], "RUN-T1")
+        self.assertEqual(out["plan"]["deployedUnits"][0]["nodeId"], "N1")
+        self.assertEqual(out["plan"]["schedule"]["makespanMin"], 5)
+        self.assertEqual(out["plan"]["schedule"]["waves"][0]["items"][0]["nodeId"], "N1")
+        self.assertEqual(out["tables"]["map_object"], 1)
+        self.assertEqual(out["passport"]["run_id"], "RUN-T1")
+        call("GET", "/plan/runs/RUN-UNKNOWN", token=token, expect=404)
+
+    def test_06_workspace_is_served_by_platform(self):
+        """R-05 шаг 3: UI отдаётся same-origin, ENG6 напрямую не вызывается."""
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/workspace", timeout=10) as r:
+            self.assertEqual(r.status, 200)
+            html = r.read().decode("utf-8")
+            self.assertIn("afina:plan-request", html)
+            self.assertIn("Platform API", html)
+            self.assertNotIn("/api/v1/plan/sync", html)
+            self.assertNotIn("engineUrl", html)
+            self.assertIn("frame-ancestors 'none'", r.headers.get("Content-Security-Policy", ""))
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/", timeout=10) as r:
+            csp = r.headers.get("Content-Security-Policy", "")
+            self.assertIn("frame-ancestors 'self'", csp)
+            self.assertEqual(r.headers.get("X-Frame-Options"), "SAMEORIGIN")
+
 
 if __name__ == "__main__":
     unittest.main()

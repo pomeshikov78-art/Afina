@@ -11,6 +11,7 @@ WORKDIR /app
 COPY afina/src/afina /app/afina
 COPY afina/src/client /app/client
 COPY unified/bridge /app/unified/bridge
+COPY unified/ui /app/unified/ui
 # зонд ARC-002 грузит вендор штатным загрузчиком (../../eng6-service/core)
 COPY eng6-service/core /app/eng6-service/core
 

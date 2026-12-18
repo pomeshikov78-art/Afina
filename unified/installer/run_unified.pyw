@@ -9,7 +9,7 @@
      каталога — как в штатном загрузчике линии A); БД и журналы — в
      %LOCALAPPDATA%\\AfinaUnified (Program Files недоступен на запись);
   5. ожидание /healthz обоих;
-  6. открытие браузера на unified/ui/workspace.html?engine=…&platform=…
+  6. открытие браузера на unified/ui//workspace?platform=…
      (единое рабочее место; фрейм платформы и запросы к контуру — из него);
   7. pid-файл для «Остановить»; журнал — unified.log там же.
 
@@ -178,10 +178,9 @@ def main():
         fail("Платформа не ответила за 60 с — см. журнал: " + LOG)
     log("оба сервиса готовы")
 
-    # --- единое рабочее место (HTML, обращающийся к серверам) ---
-    ws = WORKSPACE.replace(os.sep, "/")
-    webbrowser.open(f"file:///{ws}?engine=http://127.0.0.1:{eng_port}&platform=http://127.0.0.1:{plat_port}")
-    log("браузер открыт: workspace.html")
+    # --- единое рабочее место (same-origin с платформой: iframe разрешён CSP) ---
+    webbrowser.open(f"http://127.0.0.1:{plat_port}/workspace?platform=http://127.0.0.1:{plat_port}")
+    log("браузер открыт: /workspace (Platform API)")
 
     # удержание процесса: платформа живёт здесь; остановка — «Остановить.bat»
     try:

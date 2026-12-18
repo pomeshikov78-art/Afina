@@ -70,7 +70,6 @@
   <h1>АФИНА · ЕДИНОЕ РАБОЧЕЕ МЕСТО</h1>
   <span class="tag">PoC · UNIF-14</span>
   <label>Платформа <input type="text" id="platformUrl" value="http://127.0.0.1:8470/"></label>
-  <label>Контур ENG6-PLAN <input type="text" id="engineUrl" value="http://127.0.0.1:8080"></label>
   <button class="secondary" id="reloadFrame" title="Перезагрузить клиент платформы">⟳</button>
 </header>
 <main>
@@ -79,7 +78,7 @@
     <iframe id="platformFrame" src="about:blank" title="Клиент платформы Афина"></iframe>
   </section>
   <section id="planzone">
-    <div class="zhead">Планирование развертывания <span class="hint">контур ENG6-PLAN · CORS</span></div>
+    <div class="zhead">Планирование развертывания <span class="hint">Platform API · прямой ENG6 не используется</span></div>
     <div id="planbody">
       <div class="row">
         <button id="calcBtn">▶ Рассчитать план</button>
@@ -118,14 +117,15 @@
 <script>
 'use strict';
 /* ============ состояние (только в памяти вкладки — NFR-02) ============ */
-const S = { lastResponse: null, lastTables: null, lastRunInfo: null };
+const S = { lastResponse: null, lastTables: null, lastRunInfo: null, pending: new Map() };
 const $ = (id) => document.getElementById(id);
 const round6 = (x) => Math.round((Number(x) + 0) * 1e6) / 1e6;
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function log(msg, cls) {
   const el = $('log');
   const t = new Date().toLocaleTimeString('ru-RU');
-  el.innerHTML = `<div class="${cls || ''}">[${t}] ${msg}</div>` + el.innerHTML;
+  el.innerHTML = `<div class="${esc(cls || '')}">[${esc(t)}] ${esc(msg)}</div>` + el.innerHTML;
 }
 
 /* ============ демо-сценарий (синтетика, координаты учебные) ============ */
@@ -166,36 +166,88 @@ const DEMO = {
   environment: { clutterType: 'open', terrain: { source: 'flat' } }
 };
 
-/* ============ запрос к контуру (CORS; X-Requestor обязателен) ============ */
+/* ============ PLAN-01 через Platform API (токен не покидает iframe) ============
+ * Прямой fetch к ENG6 удалён: сценарий уходит во фрейм платформы сообщением,
+ * клиент платформы сам вызывает POST /api/v1/calc и GET /calc/{id}, затем
+ * GET /plan/runs/{run_id} и возвращает полный план. Так браузер обращается
+ * только к платформе, а сессионный токен не пересекает postMessage.
+ */
+function planTargetOrigin() {
+  try {
+    const u = new URL($('platformUrl').value.trim());
+    if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin;
+  } catch (e) { /* file:// или пустой URL — используем '*' */ }
+  return '*';
+}
+
 async function calcPlan() {
-  const btn = $('calcBtn'); btn.disabled = true;
+  const btn = $('calcBtn');
   let scenario;
   try { scenario = JSON.parse($('scenario').value); }
-  catch (e) { showStatus('INVALID', `JSON сценария некорректен: ${e.message}`); btn.disabled = false; return; }
-  const base = $('engineUrl').value.replace(/\/+$/, '');
+  catch (e) { showStatus('INVALID', `JSON сценария некорректен: ${e.message}`); return; }
+  const frame = $('platformFrame');
+  if (!frame || !frame.contentWindow || frame.src === 'about:blank') {
+    showStatus('ERROR', 'клиент платформы не загружен во фрейме — укажите URL и нажмите ⟳');
+    return;
+  }
   const requestId = 'ws-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-  log(`POST ${base}/api/v1/plan/sync (X-Request-Id: ${requestId})`);
   const t0 = performance.now();
-  try {
-    const resp = await fetch(base + '/api/v1/plan/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requestor': 'единое рабочее место (PoC)', 'X-Request-Id': requestId },
-      body: JSON.stringify(scenario)
-    });
-    const data = await resp.json();
-    const dt = Math.round(performance.now() - t0);
-    if (!resp.ok && resp.status !== 422) throw new Error(`HTTP ${resp.status}: ${JSON.stringify(data).slice(0, 200)}`);
+  btn.disabled = true;
+  const timer = setTimeout(() => {
+    if (!S.pending.has(requestId)) return;
+    S.pending.delete(requestId);
+    btn.disabled = false;
+    showStatus('ERROR', 'PLAN-01 не завершился за 120 с — проверьте очередь платформы');
+    log('таймаут ожидания PLAN-01 (120 с)', 'err');
+  }, 120000);
+  S.pending.set(requestId, { t0, btn, timer });
+  log(`PLAN-01 через Platform API (client_id ${requestId})`);
+  frame.contentWindow.postMessage({
+    type: 'afina:plan-request', requestId, clientId: requestId, scenario,
+  }, planTargetOrigin());
+}
+
+function finishPending(requestId) {
+  const p = S.pending.get(requestId);
+  if (!p) return null;
+  clearTimeout(p.timer);
+  p.btn.disabled = false;
+  S.pending.delete(requestId);
+  return p;
+}
+
+function handlePlanResult(p) {
+  const req = p && p.requestId;
+  const pending = finishPending(req);
+  if (!pending) return; // чужое/устаревшее сообщение
+  const dt = Math.round(performance.now() - pending.t0);
+  if (p.status === 'ERROR') {
+    showStatus('ERROR', p.error || 'ошибка PLAN-01');
+    log(`PLAN-01: ${p.error || 'ошибка'}`, 'err');
+    return;
+  }
+  const data = p.detail;
+  if (data) {
     S.lastResponse = data;
     S.lastTables = toTables(data);
-    S.lastRunInfo = { requestId, dt, httpStatus: resp.status, engineCore: (data.core || {}).engineSha256 || null };
+    S.lastRunInfo = { requestId: req, dt, httpStatus: 200, engineCore: (data.core || {}).engineSha256 || null };
     render(data, dt);
-    // postMessage-контракт (фаза 2): уведомляем клиент платформы о результате
-    try { $('platformFrame').contentWindow.postMessage({ type: 'afina:plan-result', payload: { status: data.status, grade: (data.metrics || {}).grade, requestId } }, '*'); } catch (e) { /* клиент ещё не подключён к контракту */ }
-    log(`ответ ${data.status} за ${dt} мс`, data.status === 'INVALID' ? 'err' : 'ok');
-  } catch (e) {
-    showStatus('ERROR', String(e.message || e));
-    log(`отказ: ${e.message || e}`, 'err');
-  } finally { btn.disabled = false; }
+    log(`PLAN-01 ${data.status || ''} за ${dt} мс · run ${data.run_id || '—'}` +
+        (data.passport ? ' · паспорт есть' : ''), 'ok');
+    return;
+  }
+  // совместимость со старым сервером без /plan/runs: краткий результат очереди
+  const r = p.result || {};
+  const fallback = {
+    status: r.status || 'done', metrics: { grade: r.grade },
+    plan: {}, diagnostics: {}, passport: r.passport,
+    core: {},
+  };
+  S.lastResponse = fallback;
+  S.lastTables = null;
+  S.lastRunInfo = { requestId: req, dt, httpStatus: 202, engineCore: null };
+  render(fallback, dt);
+  log(`PLAN-01 ${r.status || 'done'} за ${dt} мс · run ${r.run_id || '—'} (полный план недоступен)`, 'ok');
 }
 
 /* ============ обратный маппинг в таблицы К-03 (идентично bridge/datamodel_map) ============ */
@@ -223,7 +275,7 @@ function marginColor(m) {
   return '#e5534b';
 }
 function showStatus(status, note) {
-  $('statusBox').innerHTML = `<div class="st ${status}"><b>${status}</b>${note ? ` — <span class="${status === 'INVALID' || status === 'ERROR' ? 'err' : ''}">${note}</span>` : ''}</div>`;
+  $('statusBox').innerHTML = `<div class="st ${esc(status)}"><b>${esc(status)}</b>${note ? ` — <span class="${status === 'INVALID' || status === 'ERROR' ? 'err' : ''}">${esc(note)}</span>` : ''}</div>`;
 }
 function render(data, dt) {
   const m = data.metrics || {};
@@ -240,7 +292,7 @@ function render(data, dt) {
       ['Развернуто узлов', `${m.nodesDeployed ?? '—'} / ${m.nodesTotal ?? '—'}`],
       ['Активных линий', m.linksActive ?? '—'],
       ['Makespan, мин', (p.schedule || {}).makespanMin ?? '—']
-    ].map(([k, v]) => `<div class="card"><b>${v}</b><span>${k}</span></div>`).join('');
+    ].map(([k, v]) => `<div class="card"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('');
     drawMap(data);
     renderRoutes(p); renderWaves(p); renderIssues(data);
   } else { ['mapwrap', 'routesBox', 'wavesBox', 'issuesBox'].forEach((id) => { $(id).hidden = true; }); }
@@ -304,22 +356,22 @@ function drawMap(data) {
 function renderRoutes(p) {
   $('routesBox').hidden = false;
   const rows = (p.routes || []).map((r) =>
-    `<tr><td>${r.demandId}</td><td class="${r.status === 'ROUTED' ? 'ok' : (r.status === 'PARTIAL' ? 'warn' : 'err')}">${r.status}</td>
-     <td>${r.grantedKbps ?? 0}/${r.requestedKbps ?? '—'} кбит/с</td><td>${r.delayMs != null ? r.delayMs.toFixed(1) : '—'} мс</td>
-     <td>${r.hops ?? '—'}</td><td>${r.reason || ''}</td></tr>`).join('');
+    `<tr><td>${esc(r.demandId)}</td><td class="${r.status === 'ROUTED' ? 'ok' : (r.status === 'PARTIAL' ? 'warn' : 'err')}">${esc(r.status)}</td>
+     <td>${esc(r.grantedKbps ?? 0)}/${esc(r.requestedKbps ?? '—')} кбит/с</td><td>${r.delayMs != null ? esc(r.delayMs.toFixed(1)) : '—'} мс</td>
+     <td>${esc(r.hops ?? '—')}</td><td>${esc(r.reason || '')}</td></tr>`).join('');
   $('routesTbl').innerHTML = `<tr><th>Заявка</th><th>Статус</th><th>Выдано/запрошено</th><th>Задержка</th><th>Хопы</th><th>Причина</th></tr>${rows}`;
 }
 function renderWaves(p) {
   const waves = (p.schedule || {}).waves || [];
   $('wavesBox').hidden = !waves.length;
   $('wavesTbl').innerHTML = `<tr><th>Волна</th><th>Старт, мин</th><th>Финиш, мин</th><th>Бригады</th><th>Работы</th></tr>` + waves.map((w) =>
-    `<tr><td>${w.index}</td><td>${w.tStartMin}</td><td>${w.tEndMin}</td><td>${w.crewsUsed}</td><td>${(w.items || []).length}</td></tr>`).join('');
+    `<tr><td>${esc(w.index)}</td><td>${esc(w.tStartMin)}</td><td>${esc(w.tEndMin)}</td><td>${esc(w.crewsUsed)}</td><td>${esc((w.items || []).length)}</td></tr>`).join('');
 }
 function renderIssues(data) {
   const iss = ((data.diagnostics || {}).issues || []);
   $('issuesBox').hidden = !iss.length;
   $('issuesList').innerHTML = iss.slice(0, 14).map((i) =>
-    `<div class="${i.sev === 'warn' ? 'warn' : (i.sev === 'error' ? 'err' : '')}">${i.sev}/${i.code}${i.message ? ' — ' + i.message : ''}</div>`).join('');
+    `<div class="${i.sev === 'warn' ? 'warn' : (i.sev === 'error' ? 'err' : '')}">${esc(i.sev)}/${esc(i.code)}${i.message ? ' — ' + esc(i.message) : ''}</div>`).join('');
 }
 
 /* ============ экспорт К-03 ============ */
@@ -476,7 +528,15 @@ window.addEventListener('message', (ev) => {
           (d.logged_in ? '' : ' (без сессии — только локальная сцена)'), 'ok');
       warn.forEach(w => log('⚠ ' + w, 'warn'));
     } catch (e) { log('сбой разбора afina:scenario: ' + e.message, 'err'); }
-  } else if (d.type === 'afina:plan-result') { /* эхо собственного результата — игнорируем */ }
+  } else if (d.type === 'afina:plan-progress') {
+    const p = d.payload || {};
+    if (S.pending.has(p.requestId)) {
+      showStatus('QUEUED', `PLAN-01 в очереди платформы · job ${p.job_id || '—'}`);
+      log(`PLAN-01: задание ${p.job_id || '—'} принято платформой`);
+    }
+  } else if (d.type === 'afina:plan-result') {
+    handlePlanResult(d.payload || {});
+  }
 });
 document.getElementById('pullBtn').onclick = () => {
   const fr = document.getElementById('platformFrame');
@@ -487,11 +547,16 @@ document.getElementById('pullBtn').onclick = () => {
 
 /* ============ инициализация ============ */
 // параметры запуска из URL (установщик открывает:
-//   workspace.html?engine=http://127.0.0.1:8080&platform=http://127.0.0.1:8470)
+//   http://127.0.0.1:8470/workspace?platform=http://127.0.0.1:8470)
 try {
   const qs = new URLSearchParams(location.search);
-  if (qs.get('engine')) $('engineUrl').value = qs.get('engine').replace(/\/+$/, '');
   if (qs.get('platform')) $('platformUrl').value = qs.get('platform').replace(/\/+$/, '');
+  else if (location.protocol === 'http:' || location.protocol === 'https:') {
+    // /workspace отдаётся самой платформой: по умолчанию тот же origin, не 8470.
+    $('platformUrl').value = location.origin;
+  }
+  // ?engine=... сохранён для совместимости со старым установщиком, но не используется:
+  // рабочее место обязано ходить только в Platform API.
 } catch (e) { /* file:// без параметров — значения по умолчанию */ }
 $('demoBtn').onclick = () => { $('scenario').value = JSON.stringify(DEMO, null, 1); log('демо-сценарий загружен'); };
 $('loadBtn').onclick = () => $('fileIn').click();
@@ -521,7 +586,7 @@ function loadFrame() {
 }
 $('scenario').value = JSON.stringify(DEMO, null, 1);
 loadFrame();
-log('рабочее место готово; требуется запущенный контур ENG6-PLAN (unified/scripts/start_stack.sh)');
+log('рабочее место готово; расчёт идёт через Platform API (вкладка «Планирование · PLAN-01» во фрейме)');
 </script>
 </body>
 </html>
