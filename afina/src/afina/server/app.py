@@ -424,7 +424,9 @@ class AfinaApp:
                 payload = {}
             out.append({"at": r.get("at"), "action": r.get("action"), "actor": r.get("actor"),
                         "version": payload.get("version"), "payload": payload})
-        return 200, {"object_id": oid, "count": len(out), "history": out}
+        cur = s.app.store.q("SELECT version,valid_from,valid_to FROM objects WHERE id=?", (oid,))
+        current = dict(cur[0]) if cur else None
+        return 200, {"object_id": oid, "current": current, "count": len(out), "history": out}
 
     def r_object_create(self, s, body):
         oid = body.get("id") or ("OBJ-" + str(int(time.time() * 1000) % 10 ** 8))
@@ -450,6 +452,7 @@ class AfinaApp:
         ts_code = body.get("ts_code", "TS-0")
         dat_status = body.get("dat_status", "Введено")
         source = body.get("source", s.user["login"])
+        now = time.time()
         if old:
             raw_ver = body.get("version", s.headers.get("If-Match"))
             if raw_ver is None:
@@ -462,33 +465,39 @@ class AfinaApp:
             if expected != current_version:
                 return 409, {"error": "конфликт версий: объект изменён другим пользователем",
                              "current_version": current_version, "expected_version": expected, "id": oid}
-            s.app.store.record_history("objects", oid, "update", s.user["login"])
             # Атомарная проверка версии: два конкурентных обновления не могут
             # оба получить 200; проигравший видит актуальную версию и 409.
             changed = s.app.store.xrow(
                 """UPDATE objects SET project=?,class=?,name=?,x=?,y=?,z=?,attrs=?,ts_code=?,
-                     dat_status=?,source=?,recorded_at=?,version=version+1
+                     dat_status=?,source=?,recorded_at=?,version=version+1,
+                     valid_from=?,valid_to=NULL
                    WHERE id=? AND version=?""",
                 (project, klass, name, x, y, z, attrs, ts_code, dat_status, source,
-                 time.time(), oid, expected))
+                 now, now, oid, expected))
             if not changed:
-                now = s.app.store.q("SELECT version FROM objects WHERE id=?", (oid,))
+                cur = s.app.store.q("SELECT version FROM objects WHERE id=?", (oid,))
                 return 409, {"error": "конфликт версий: объект изменён конкурентно",
-                             "current_version": int(now[0]["version"]) if now else None, "id": oid}
+                             "current_version": int(cur[0]["version"]) if cur else None, "id": oid}
+            # R-06: снимок старой версии пишем только после успешного UPDATE;
+            # иначе проигравшая гонка оставляла бы фантомную историю.
+            # valid_to = момент вступления новой версии в силу.
+            s.app.store.record_history("objects", oid, "update", s.user["login"],
+                                       row=old[0], patch={"valid_to": now})
             new_version = expected + 1
         else:
             new_version = 1
             try:
                 s.app.store.x("""INSERT INTO objects(id,project,class,name,x,y,z,attrs,ts_code,dat_status,
-                                     source,recorded_at,created_by,version)
-                                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                     source,recorded_at,created_by,version,valid_from,valid_to)
+                                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                               (oid, project, klass, name, x, y, z, attrs, ts_code, dat_status,
-                               source, time.time(), s.user["login"], new_version))
+                               source, now, s.user["login"], new_version, now, None))
             except sqlite3.IntegrityError:
                 return 409, {"error": "объект уже создан конкурентно; повторите с version", "id": oid}
         s.app.store.audit(s.user["login"], s.user["role"],
                           "обновление объекта" if old else "создание объекта", oid)
-        out = {"id": oid, "ok": True, "version": new_version, "updated": bool(old)}
+        out = {"id": oid, "ok": True, "version": new_version, "updated": bool(old),
+               "valid_from": now, "valid_to": None}
         if cid: s.app._idempotency[cid] = out
         return 200, out
 

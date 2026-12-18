@@ -9,7 +9,10 @@ CREATE TABLE objects(id TEXT PRIMARY KEY, project TEXT, class TEXT, name TEXT,
   x DOUBLE PRECISION, y DOUBLE PRECISION, z DOUBLE PRECISION,
   geom geometry(Point, 4326),  -- пространственный столбец PostGIS (ГИС-ядро)
   attrs JSONB, ts_code TEXT DEFAULT 'TS-0', dat_status TEXT DEFAULT 'Не заполнено',
-  source TEXT, recorded_at DOUBLE PRECISION, created_by TEXT);
+  source TEXT, recorded_at DOUBLE PRECISION, created_by TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
+  valid_from DOUBLE PRECISION NOT NULL DEFAULT 0,
+  valid_to DOUBLE PRECISION);  -- R-06: [valid_from, valid_to), NULL = действует
 CREATE INDEX objects_geom_idx ON objects USING GIST(geom);
 CREATE TABLE tech_states(id SERIAL PRIMARY KEY, object_id TEXT, ts_code TEXT, basis TEXT, responsible TEXT, recorded_at DOUBLE PRECISION);
 CREATE TABLE calcs(run_id TEXT PRIMARY KEY, function TEXT, model TEXT, mode TEXT, level TEXT,

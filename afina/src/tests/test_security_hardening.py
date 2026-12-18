@@ -243,6 +243,8 @@ class SecurityHardeningE2E(unittest.TestCase):
                                        "x": 1, "y": 2}, token=token, expect=200)[1]
         self.assertEqual(r1["version"], 1)
         self.assertFalse(r1["updated"])
+        self.assertGreater(r1["valid_from"], 0)
+        self.assertIsNone(r1["valid_to"])
         # без version — отказ, а не молчаливая перезапись
         code, res = call("POST", "/objects", {"id": "OBJ-V1", "name": "silent"}, token=token)
         self.assertEqual(code, 409)
@@ -252,6 +254,7 @@ class SecurityHardeningE2E(unittest.TestCase):
                                        "version": 1}, token=token, expect=200)[1]
         self.assertEqual(r2["version"], 2)
         self.assertTrue(r2["updated"])
+        self.assertGreaterEqual(r2["valid_from"], r1["valid_from"])
         # устаревшая версия — 409
         code, res = call("POST", "/objects", {"id": "OBJ-V1", "name": "stale",
                                               "version": 1}, token=token)
@@ -276,6 +279,12 @@ class SecurityHardeningE2E(unittest.TestCase):
         self.assertEqual(old["action"], "update")
         self.assertEqual(old["payload"]["name"], "old")
         self.assertEqual(old["payload"]["version"], 1)
+        # R-06: старый интервал закрыт моментом новой версии, текущий — открыт
+        self.assertEqual(old["payload"]["valid_to"], r2["valid_from"])
+        self.assertGreaterEqual(old["payload"]["valid_to"], old["payload"]["valid_from"])
+        self.assertEqual(hist["current"]["valid_to"], None)
+        # после конкурентных обновлений текущая версия уже 3; интервал открыт
+        self.assertGreaterEqual(hist["current"]["valid_from"], r2["valid_from"])
 
 
 if __name__ == "__main__":

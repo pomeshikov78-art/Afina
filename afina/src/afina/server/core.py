@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, name TEXT, crs TEXT, cr
   created_by TEXT, baseline TEXT);
 CREATE TABLE IF NOT EXISTS objects(id TEXT PRIMARY KEY, project TEXT, class TEXT, name TEXT,
   x REAL, y REAL, z REAL, attrs TEXT, ts_code TEXT DEFAULT 'TS-0', dat_status TEXT DEFAULT 'Не заполнено',
-  source TEXT, recorded_at REAL, created_by TEXT, version INTEGER NOT NULL DEFAULT 1);
+  source TEXT, recorded_at REAL, created_by TEXT, version INTEGER NOT NULL DEFAULT 1,
+  valid_from REAL NOT NULL DEFAULT 0, valid_to REAL);
 CREATE TABLE IF NOT EXISTS tech_states(id INTEGER PRIMARY KEY AUTOINCREMENT, object_id TEXT,
   ts_code TEXT, basis TEXT, responsible TEXT, recorded_at REAL);
 CREATE TABLE IF NOT EXISTS calcs(run_id TEXT PRIMARY KEY, function TEXT, model TEXT, mode TEXT,
@@ -137,6 +138,13 @@ class Store:
         obj_cols = {r["name"] for r in self.db.execute("PRAGMA table_info(objects)").fetchall()}
         if "version" not in obj_cols:
             self.db.execute("ALTER TABLE objects ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+        # R-06: темпоральная валидность. Старые строки получают valid_from из
+        # recorded_at; valid_to=NULL означает «действует сейчас».
+        if "valid_from" not in obj_cols:
+            self.db.execute("ALTER TABLE objects ADD COLUMN valid_from REAL NOT NULL DEFAULT 0")
+            self.db.execute("UPDATE objects SET valid_from=COALESCE(recorded_at,0) WHERE valid_from=0")
+        if "valid_to" not in obj_cols:
+            self.db.execute("ALTER TABLE objects ADD COLUMN valid_to REAL")
         self.db.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('schema',?)", (SCHEMA_VERSION,))
         if not self._meta("secret"):
             self._set_meta("secret", secrets.token_hex(32))
@@ -168,20 +176,28 @@ class Store:
 
     _HISTORY_TABLES = {"objects": ("id",), "zam": ("id",), "vt_tests": ("id",)}
 
-    def record_history(self, entity: str, entity_id, action: str, actor: str = "-"):
-        """P1-08: перед INSERT OR REPLACE сохранить старую версию строки.
+    def record_history(self, entity: str, entity_id, action: str, actor: str = "-",
+                       row=None, patch: Optional[Dict] = None):
+        """P1-08/R-06: сохранить снимок версии строки в append-only history.
 
         Таблица-источник — только из белого списка; payload — JSON со всеми
         полями, поэтому восстановление не зависит от схемы на момент чтения.
+        row позволяет передать снимок, снятый ДО успешного UPDATE (иначе после
+        него был бы записан уже новый объект). patch задаёт valid_to и т.п.
         """
         if entity not in self._HISTORY_TABLES:
             raise ValueError(f"history: неизвестная сущность {entity}")
-        rows = self.q(f"SELECT * FROM {entity} WHERE id=?", (entity_id,))
-        if not rows:
-            return False
+        if row is None:
+            rows = self.q(f"SELECT * FROM {entity} WHERE id=?", (entity_id,))
+            if not rows:
+                return False
+            row = rows[0]
+        payload = dict(row)
+        if patch:
+            payload.update(patch)
         self.x("INSERT INTO history(at,entity,entity_id,action,actor,payload) VALUES(?,?,?,?,?,?)",
                (time.time(), entity, str(entity_id), action, actor,
-                json.dumps(rows[0], ensure_ascii=False, default=str)))
+                json.dumps(payload, ensure_ascii=False, default=str)))
         return True
 
     # ---------- пользователи / сессии ----------
