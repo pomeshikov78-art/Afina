@@ -110,6 +110,19 @@ function evaluate(E, p) {
       // ENG6: berUncoded(mod, snr_db) — вероятность ошибки без кодирования
       // (BPSK/QPSK/GMSK: Q(√(2γ)); 16QAM: 0.75·Q(√(2γ)/√5); erfc — аппроксимация NR)
       return E.berUncoded(String(p.mod), Number(p.snr_db));
+    case 'esm_pdet': {
+      // ENG6: esmPdet(emitter, receiver, freq_mhz, dist_km, threshold) — радиомониторинг [8].
+      // Первые два аргумента — ОБЪЕКТЫ сценария (OBS-16): на скалярах вендор даёт NaN.
+      // Мини-сценарий строится здесь же, как в calcLink-парах; вендор не изменяется.
+      const emitter = {
+        txPowerDbm: Number(p.tx_dbm), txGainDbi: Number(p.tx_gain_dbi),
+        antHeightM: Number(p.h_em_m),
+      };
+      const detector = {
+        height: Number(p.h_det_m), gain: Number(p.det_gain_dbi), sens: Number(p.det_sens_dbm),
+      };
+      return E.esmPdet(emitter, detector, Number(p.f_mhz), Number(p.d_km), Number(p.gamma));
+    }
     default:
       throw new Error('MODEL_UNSUPPORTED: ' + p.model);
   }

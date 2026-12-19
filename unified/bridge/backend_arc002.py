@@ -110,6 +110,15 @@ PAIRED_MODELS: Dict[str, Dict[str, Any]] = {
     "BER_16QAM": {"probe": "ber_uncoded", "tol": 1e-6, "unit": "BER",
                   "extra_probe": {"mod": "16QAM"},
                   "note": "0.75·Q(√(2γ)/√5) — формула ENG6 воспроизведена Python-стороной дословно"},
+    # Радиомониторинг [8]: ENG6.esmPdet(emitter, detector, f, d, γ_thr) — ОБЪЕКТЫ
+    # сценария (OBS-16 закрыт спариванием). Python-сторона — Нейман—Пирсон
+    # Pd = Q(γ_thr − √(2γ)) на примитивах линии A (Hata-open/FSPL — те же, что
+    # в парах OKUMURA_HATA/FSPL с Δ=0.0). Вендор считает Q(√(2γ) − γ_thr) = 1 − Pd
+    # (OBS-17, измерено): RAW фиксирует комплементарность, ALIGNED — XVER-ESM-COMPLEMENT.
+    "ESM_PDET": {"probe": "esm_pdet", "tol": 1e-6, "unit": "Pд",
+                 "note": "esmPdet ⇄ Нейман—Пирсон: вендор возвращает ДОПОЛНЕНИЕ Pd "
+                         "(Q(√(2γ)−thr) вместо Q(thr−√(2γ)), OBS-17); допуск 1e-6 — "
+                         "разница аппроксимаций erfc (libm ⇄ NR), как в BER-парах"},
 }
 
 # Документированные семантические согласования (стадия ALIGNED).
@@ -142,6 +151,17 @@ ALIGNMENTS: Dict[str, Dict[str, Any]] = {
                 "(вендор ENG6) и фиксируется в протоколе (alignment_gas_db каждой строки). "
                 "Проверяется КОМПОЗИЦИЯ бюджета, а не модель газа (OBS-11 — зазор остаётся "
                 "открытым до реализации P.676 в линии A). Для f ≤ 900 МГц gas=0 — подстановка не нужна",
+    },
+    "ESM_PDET": {
+        "id": "XVER-ESM-COMPLEMENT",
+        "b_complement": True,
+        "note": "ENG6.esmPdet вычисляет Q(√(2γ)−γ_thr) — убывает с ростом сигнала на "
+                "детекторе (измерено: 1 км → 0.0, 20 км → 1.0). Физическая вероятность "
+                "обнаружения по Нейману—Пирсону Pd = Q(γ_thr−√(2γ)) = 1 − esmPdet "
+                "(Q(−x)=1−Q(x)). Согласование: b → 1−b; вендор не изменяется (§9.3.1 "
+                "Доп. №2). Следствие для calcLink: метки esm.cls (LPD/LPI/ОСЛ/УЯЗВ) "
+                "инвертированы относительно физики — OBS-17; платформа интерпретирует "
+                "pdet как 1−esmPdet",
     },
 }
 
@@ -280,6 +300,27 @@ class PythonRefBackend(ComputeBackend):
             if m == "BER_QPSK":
                 return 0.5 * math.erfc(x / math.sqrt(2.0))
             return 0.75 * 0.5 * math.erfc((x / math.sqrt(5.0)) / math.sqrt(2.0))
+        if m == "ESM_PDET":
+            # Радиомониторинг [8]: структура вендора esmPdet на примитивах линии A.
+            #   распространение: Hata-open при 150 ≤ f ≤ 1500 МГц, иначе FSPL (клампы f≥30, d≥0.1);
+            #   l = P_tx + G_tx + G_det − L_prop − sens_det; γ = 10^(clamp(l,±60)/10);
+            #   Pd (Нейман—Пирсон) = Q(γ_thr − √(2γ)).
+            # Вендор возвращает Q(√(2γ) − γ_thr) = 1 − Pd (OBS-17) — RAW измеряет
+            # комплементарность, ALIGNED применяет XVER-ESM-COMPLEMENT (b → 1−b).
+            f = float(point["f_mhz"])
+            d = float(point["d_km"])
+            if 150.0 <= f <= 1500.0:
+                pl = py_rf.path_loss_db("OKUMURA_HATA", f, d,
+                                        float(point["h_em_m"]), float(point["h_det_m"]),
+                                        env="open")
+            else:
+                pl = py_rf.path_loss_db("FSPL", max(30.0, f), max(0.1, d), 30.0, 2.0)
+            l = (float(point["tx_dbm"]) + float(point["tx_gain_dbi"])
+                 + float(point["det_gain_dbi"]) - pl - float(point["det_sens_dbm"]))
+            lc = max(-60.0, min(60.0, l))
+            x = math.sqrt(2.0 * (10.0 ** (lc / 10.0)))
+            thr = float(point["gamma"])
+            return 0.5 * math.erfc((thr - x) / math.sqrt(2.0))
         kw = dict(point.get("a_kwargs") or {})
         if m == "COST231_HATA":
             # rf.path_loss_db не пробрасывает cm_db → вызываем модель напрямую (код линии A не изменяется)
@@ -337,7 +378,8 @@ class Eng6ProbeBackend(ComputeBackend):
             q.update(pair.get("extra_probe") or {})   # напр. mod для BER-пар
             for k in ("f_mhz", "d_km", "h_bs_m", "h_ms_m", "env", "n", "d1_km", "d2_km", "f_ghz",
                       "bw_khz", "nf_db", "v", "len_km", "att_db_km", "splice_db", "conn_db",
-                      "tx_dbm", "gain_dbi", "temp_c", "hum", "snr_db"):
+                      "tx_dbm", "gain_dbi", "temp_c", "hum", "snr_db",
+                      "h_em_m", "h_det_m", "tx_gain_dbi", "det_gain_dbi", "det_sens_dbm", "gamma"):
                 if p.get(k) is not None:
                     q[k] = p[k]
             payload.append(q)
@@ -468,6 +510,33 @@ def default_grid() -> List[Dict[str, Any]]:
     for snr_db in (0.0, 2.0, 5.0, 8.0, 10.0, 12.0, 15.0, 20.0):
         pts.append({"model": "BER_QPSK", "snr_db": snr_db})
         pts.append({"model": "BER_16QAM", "snr_db": snr_db})
+    # Радиомониторинг [8] ⇄ ENG6.esmPdet (объекты emitter/detector — OBS-16 закрыт).
+    # Hata-ветка (150–1500 МГц) и FSPL-ветка; RAW фиксирует инверсию формулы вендора
+    # (OBS-17), ALIGNED — XVER-ESM-COMPLEMENT (b → 1−b). Допуск 1e-6 (erfc libm ⇄ NR).
+    # Сетка в домене MOD-003 линии A: h_em 30–200 м (вендор допускает дефолт 10 м —
+    # вне домена Хата линии A, такие точки не включаются; граница задокументирована).
+    for f in (150.0, 450.0, 900.0, 1500.0):
+        for d in (1.0, 5.0, 12.0, 20.0):
+            for h_em, h_det in ((30.0, 10.0), (50.0, 3.0)):
+                pts.append({"model": "ESM_PDET", "f_mhz": f, "d_km": d,
+                            "h_em_m": h_em, "h_det_m": h_det,
+                            "tx_dbm": 30.0, "tx_gain_dbi": 6.0,
+                            "det_gain_dbi": 6.0, "det_sens_dbm": -80.0, "gamma": 12.0})
+    for f in (100.0, 2400.0, 5800.0):
+        for d in (0.05, 0.5, 2.0, 10.0):
+            pts.append({"model": "ESM_PDET", "f_mhz": f, "d_km": d,
+                        "h_em_m": 10.0, "h_det_m": 10.0,
+                        "tx_dbm": 40.0, "tx_gain_dbi": 0.0,
+                        "det_gain_dbi": 6.0, "det_sens_dbm": -100.0, "gamma": 6.0})
+    # Краевые режимы: кламп f<30 МГц и d<0.1 км (FSPL-ветка); кламп l по ±60 дБ.
+    pts.append({"model": "ESM_PDET", "f_mhz": 10.0, "d_km": 0.01,
+                "h_em_m": 10.0, "h_det_m": 10.0,
+                "tx_dbm": 30.0, "tx_gain_dbi": 6.0,
+                "det_gain_dbi": 6.0, "det_sens_dbm": -80.0, "gamma": 12.0})   # l > +60
+    pts.append({"model": "ESM_PDET", "f_mhz": 5800.0, "d_km": 50.0,
+                "h_em_m": 10.0, "h_det_m": 10.0,
+                "tx_dbm": 10.0, "tx_gain_dbi": 0.0,
+                "det_gain_dbi": 0.0, "det_sens_dbm": -60.0, "gamma": 12.0})   # l < −60
     return pts
 
 
@@ -516,6 +585,7 @@ def _run_stage(a: ComputeBackend, b: ComputeBackend, grid: List[Dict[str, Any]],
 
         point_a = dict(p)
         scale_div = 1.0
+        complement = False
         if aligned:
             al = ALIGNMENTS.get(model)
             if al:
@@ -528,6 +598,7 @@ def _run_stage(a: ComputeBackend, b: ComputeBackend, grid: List[Dict[str, Any]],
                                            "gas_absorption_db": gas_db}
                     row["alignment_gas_db"] = round(gas_db, 6)
                 scale_div = float(al.get("b_scale_div", 1.0))
+                complement = bool(al.get("b_complement"))
                 row["alignment_id"] = al["id"]
 
         try:
@@ -543,7 +614,8 @@ def _run_stage(a: ComputeBackend, b: ComputeBackend, grid: List[Dict[str, Any]],
             else:
                 vb = b.evaluate(point_a)
             row["b_raw"] = round(vb, 6)
-            row["b"] = round(vb / scale_div, 6) if scale_div != 1.0 else round(vb, 6)
+            vb_aligned = (1.0 - vb) if complement else vb / scale_div
+            row["b"] = round(vb_aligned, 6) if (complement or scale_div != 1.0) else round(vb, 6)
         except Exception as e:
             row["b_error"] = f"{type(e).__name__}: {e}"
 
