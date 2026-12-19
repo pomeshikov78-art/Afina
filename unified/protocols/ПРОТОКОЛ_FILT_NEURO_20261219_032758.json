@@ -1,0 +1,134 @@
+{
+ "document": "ПРОТОКОЛ FILT_NEURO — нейросетевая оптимальная фильтрация [1] ⇄ Калман",
+ "protocol_version": "1.0.0",
+ "generated_at": "2026-12-19 03:27:58",
+ "method": "пространство состояний (гаусс-марковский процесс); классический оптимум (Калман) и рекуррентная сеть Элмана (BPTT) на одних траекториях; RMSE по истинному состоянию; методика [2][4], эффекты [7][9]",
+ "sources": [
+  "[1] Ефименко, Харисов, Стребков (2000)",
+  "[2] Перов, Соколов (2001)",
+  "[4] Ляликова (2011)",
+  "[7] Овчинников (2009)",
+  "[9] Трофимов (2011)"
+ ],
+ "seed": 20261219,
+ "criteria": {
+  "linear_gaussian_ratio_max": 1.35,
+  "mismatched_ratio_max_exclusive": 1.0
+ },
+ "scenarios": {
+  "linear_gaussian": {
+   "scenario": "linear_gaussian",
+   "seed": 20261219,
+   "model": {
+    "a": 0.9,
+    "q": 0.3,
+    "r": 0.5,
+    "dynamics": "linear",
+    "noise": "gauss"
+   },
+   "grid": {
+    "n_seq": 32,
+    "n_steps": 48,
+    "n_hidden": 6,
+    "epochs": 160
+   },
+   "rmse_kalman": 0.300607,
+   "rmse_nn": 0.308679,
+   "ratio_nn_to_kalman": 1.0269,
+   "kalman_theory": {
+    "p_pred": 0.172748,
+    "p_post": 0.102158,
+    "gain": 0.408631,
+    "rmse_theory": 0.319621
+   },
+   "train_log": {
+    "epochs": 160,
+    "loss_first": 0.430148,
+    "loss_last": 0.104996,
+    "y_scale": 0.84202,
+    "n_hidden": 6,
+    "seed": 20261219
+   },
+   "n_test": 16
+  },
+  "nonlinear": {
+   "scenario": "nonlinear",
+   "seed": 20261219,
+   "model": {
+    "a": 0.5,
+    "q": 0.3,
+    "r": 0.5,
+    "dynamics": "nonlinear",
+    "noise": "gauss",
+    "c_nl": 0.2
+   },
+   "grid": {
+    "n_seq": 32,
+    "n_steps": 48,
+    "n_hidden": 6,
+    "epochs": 160
+   },
+   "rmse_kalman": 0.302611,
+   "rmse_nn": 0.284505,
+   "ratio_nn_to_kalman": 0.9402,
+   "kalman_theory": {
+    "p_pred": 0.108973,
+    "p_post": 0.075892,
+    "gain": 0.303569,
+    "rmse_theory": 0.275485
+   },
+   "train_log": {
+    "epochs": 160,
+    "loss_first": 0.196941,
+    "loss_last": 0.087736,
+    "y_scale": 0.678446,
+    "n_hidden": 6,
+    "seed": 20261219
+   },
+   "n_test": 16
+  },
+  "heavy_tail": {
+   "scenario": "heavy_tail",
+   "seed": 20261219,
+   "model": {
+    "a": 0.9,
+    "q": 0.3,
+    "r": 0.5,
+    "dynamics": "linear",
+    "noise": "polygauss"
+   },
+   "grid": {
+    "n_seq": 32,
+    "n_steps": 48,
+    "n_hidden": 6,
+    "epochs": 160
+   },
+   "rmse_kalman": 0.418838,
+   "rmse_nn": 0.402865,
+   "ratio_nn_to_kalman": 0.9619,
+   "kalman_theory": {
+    "p_pred": 0.172748,
+    "p_post": 0.102158,
+    "gain": 0.408631,
+    "rmse_theory": 0.319621
+   },
+   "train_log": {
+    "epochs": 160,
+    "loss_first": 0.451918,
+    "loss_last": 0.160497,
+    "y_scale": 1.047188,
+    "n_hidden": 6,
+    "seed": 20261219
+   },
+   "n_test": 16
+  }
+ },
+ "checks": {
+  "nn_approximates_optimum_linear_gaussian": true,
+  "nn_beats_mismatched_kalman_nonlinear": true,
+  "nn_beats_mismatched_kalman_heavy_tail": true
+ },
+ "verdict": "PASS",
+ "elapsed_s": 18.1,
+ "honest_limits": "масштаб учебно-инженерный (чистый Python, без numpy/GPU); сеть обучается под сценарий, обобщение между сценариями не заявляется; Калман оптимален ТОЛЬКО в linear_gaussian — в остальных сценариях он рассогласован намеренно (эффект [7])"
+}
