@@ -1,7 +1,7 @@
 {
  "document": "МАНИФЕСТ ЕДИНОЙ ПОСТАВКИ «Афина» (линия A + линия B + unified)",
  "manifest_version": "1.0.0",
- "generated_at": "2026-11-01 17:13:42",
+ "generated_at": "2026-12-19 03:31:15",
  "hash_algorithm": "sha256 (пересчёт в момент генерации)",
  "verdict": "COMPLETE",
  "problems": [],
@@ -76,22 +76,22 @@
       {
        "path": "afina/src/afina",
        "kind": "dir",
-       "files": 49,
-       "bytes": 628031,
+       "files": 70,
+       "bytes": 1078047,
        "present": true
       },
       {
        "path": "afina/src/client",
        "kind": "dir",
        "files": 1,
-       "bytes": 87793,
+       "bytes": 96106,
        "present": true
       },
       {
        "path": "afina/src/tools",
        "kind": "dir",
-       "files": 4,
-       "bytes": 32031,
+       "files": 5,
+       "bytes": 48942,
        "present": true
       }
      ]
@@ -145,16 +145,16 @@
      "n": 5,
      "item": "Логическая и физическая модели БД, словарь данных, правила миграции",
      "status": "в комплекте",
-     "note": "",
+     "note": "ревизия 19.12.2026: хэши обновлены под правку №5 реестра 04_LINE_A_CHANGES.md (харденинг 18.12, R-06/R-12)",
      "integrity": "соответствует",
      "paths": [
       {
        "path": "afina/src/db/schema_postgres.sql",
        "kind": "file",
        "present": true,
-       "bytes": 6087,
-       "sha256": "5e42ea9ca0d48a9496f72b687dba4ef3bd1631d06b1f7b660d4a9ffb0ebca532",
-       "sha256_expected": "5e42ea9ca0d48a9496f72b687dba4ef3bd1631d06b1f7b660d4a9ffb0ebca532",
+       "bytes": 6264,
+       "sha256": "1f0b737c10755d8ad494ceec62e68e1d22ed0f4fedd17b29b4387aa4473da8ff",
+       "sha256_expected": "1f0b737c10755d8ad494ceec62e68e1d22ed0f4fedd17b29b4387aa4473da8ff",
        "verdict": "соответствует"
       },
       {
@@ -320,8 +320,8 @@
       {
        "path": "afina/src/tests",
        "kind": "dir",
-       "files": 8,
-       "bytes": 134256,
+       "files": 19,
+       "bytes": 443408,
        "present": true
       },
       {
@@ -339,7 +339,7 @@
      "n": 11,
      "item": "Руководства: пользователя, инженера, администратора, сопровождения",
      "status": "в комплекте",
-     "note": "",
+     "note": "ревизия 19.12.2026: хэши обновлены под правку №5 реестра 04_LINE_A_CHANGES.md (харденинг 18.12, R-06/R-12)",
      "integrity": "соответствует",
      "paths": [
       {
@@ -355,9 +355,9 @@
        "path": "afina/docs/Руководство_администратора.md",
        "kind": "file",
        "present": true,
-       "bytes": 4010,
-       "sha256": "93ae21b2f0ad2ed2ce6fba839f3888dad958c007fea9c8b33eb2dbb7594d4661",
-       "sha256_expected": "93ae21b2f0ad2ed2ce6fba839f3888dad958c007fea9c8b33eb2dbb7594d4661",
+       "bytes": 4894,
+       "sha256": "c8fcfe11725204615da5ec01058ea99100d05d80c4b05050bd856e1de4e06001",
+       "sha256_expected": "c8fcfe11725204615da5ec01058ea99100d05d80c4b05050bd856e1de4e06001",
        "verdict": "соответствует"
       },
       {
@@ -534,7 +534,7 @@
      "path": "eng6-service/api",
      "kind": "dir",
      "files": 10,
-     "bytes": 91895,
+     "bytes": 107700,
      "present": true
     },
     {
@@ -562,14 +562,14 @@
      "path": "eng6-service/deploy",
      "kind": "dir",
      "files": 9,
-     "bytes": 37094,
+     "bytes": 45713,
      "present": true
     },
     {
      "path": "eng6-service/tests",
      "kind": "dir",
-     "files": 15,
-     "bytes": 147738,
+     "files": 18,
+     "bytes": 155815,
      "present": true
     },
     {
@@ -590,15 +590,15 @@
      "path": "eng6-service/docs",
      "kind": "dir",
      "files": 8,
-     "bytes": 235306,
+     "bytes": 237166,
      "present": true
     },
     {
      "path": "eng6-service/README.md",
      "kind": "file",
      "present": true,
-     "bytes": 15590,
-     "sha256": "db5557b10c38a9d34c38be8312668ff2fd7af6fe189c66f91f421be6894e84ff"
+     "bytes": 15832,
+     "sha256": "884456670dac5693e21dd92c5587c8d40a8aca2f8c4947345d8d3c4c75f9206e"
     },
     {
      "path": "eng6-service/package.json",
@@ -621,8 +621,8 @@
   },
   "C_unified": {
    "title": "Единая программа — артефакты unified/",
-   "items_total": 62,
-   "items_intact": 62,
+   "items_total": 64,
+   "items_intact": 64,
    "missing": [],
    "entries": [
     {
@@ -636,15 +636,15 @@
      "path": "unified/bridge/eng6_probe.mjs",
      "kind": "file",
      "present": true,
-     "bytes": 8372,
-     "sha256": "8d3fe157a0f290c5582ab4995d6c363373f5b0edaad93ffecb6b2d259f7c582d"
+     "bytes": 9161,
+     "sha256": "0e0640d9be5d87eb61ebc60688094388b7b4d34a872a98b4d3cc56a0f1dea515"
     },
     {
      "path": "unified/bridge/backend_arc002.py",
      "kind": "file",
      "present": true,
-     "bytes": 37870,
-     "sha256": "96a59c95cfaa99cdfce32643f7a2bf7f0622ab35ed48a8446172a4d73a2c73cc"
+     "bytes": 43548,
+     "sha256": "a13ea2963d95593bc60e69baf6810b0803d4a9812317de4d83715b2238a54574"
     },
     {
      "path": "unified/bridge/xverify.py",
@@ -664,8 +664,8 @@
      "path": "unified/bridge/plan_service.py",
      "kind": "file",
      "present": true,
-     "bytes": 12636,
-     "sha256": "5f12caaa7a84c5ffa1972468c6c053ddf3f138c689f90fc424af37ed1bf56072"
+     "bytes": 12971,
+     "sha256": "fac9966d1de490245f51342e32381607902a516c936debb1a3d66388ce2341b8"
     },
     {
      "path": "unified/bridge/platform_db.py",
@@ -727,29 +727,29 @@
      "path": "unified/ui/workspace.html",
      "kind": "file",
      "present": true,
-     "bytes": 35809,
-     "sha256": "f67a1fdca5e2381a8832489fdd83e13a8483573a71a97a89e833454265a823c7"
+     "bytes": 38451,
+     "sha256": "a5d195348993718d3646425be7a8c9cb9e71cd8ebc58e7a1b4f529e43f0243ff"
     },
     {
      "path": "unified/ci/unified-ci.yml",
      "kind": "file",
      "present": true,
-     "bytes": 5062,
-     "sha256": "80434fa5979b8b91fc676e183d7971747cf8607084c0ef27e3c71ab2e306f987"
+     "bytes": 6240,
+     "sha256": "a42cd28310005d31f345c0bc553c5a996b18b8b0998c0695cd2be2d1a625898f"
     },
     {
      "path": "unified/deploy/docker-compose.unified.yml",
      "kind": "file",
      "present": true,
-     "bytes": 2777,
-     "sha256": "a34f9f30200a2e8b2cc53ce887b3e089577ec6f1c11517a1ab681b03dd29f065"
+     "bytes": 4114,
+     "sha256": "24c81acfd38f154523e35b8b5f77e32f4bc1d724978f13da95133d03795eb0b1"
     },
     {
      "path": "unified/deploy/Dockerfile.platform",
      "kind": "file",
      "present": true,
-     "bytes": 1448,
-     "sha256": "cb09ff466ba9b527921a9507a57d58d4d14a206027bc571941c997cff3c93544"
+     "bytes": 1678,
+     "sha256": "2ce845f18bcec95489ed369e80887c8dee6e2b5baef2d3f4d38b0b01f044db4e"
     },
     {
      "path": "unified/deploy/prometheus.unified.yml",
@@ -783,29 +783,29 @@
      "path": "unified/scripts/verify_install.py",
      "kind": "file",
      "present": true,
-     "bytes": 19065,
-     "sha256": "675ce9c10c39299296937837e94fae8cfd1adf5a0ead1dc03d6053ec9804519c"
+     "bytes": 19197,
+     "sha256": "e473c7b052b24531e49f6a654b6fec21a2c39ccb67083c75a35bab9b7314fee9"
     },
     {
      "path": "unified/scripts/start_stack.sh",
      "kind": "file",
      "present": true,
-     "bytes": 2735,
-     "sha256": "307d3e144a7a8827e30f309491e25863ae32d42619fd775476b803479a6b34b8"
+     "bytes": 3084,
+     "sha256": "ef1c24d7dd329da13426c73f59b1efd6cd13022878ae5d77df1fa64d829ab769"
     },
     {
      "path": "unified/scripts/stop_stack.sh",
      "kind": "file",
      "present": true,
-     "bytes": 744,
-     "sha256": "e4b94dbe7e1cb0d3ce502b12e4fc79af9edd21c97406cf8696760317e94d2ed1"
+     "bytes": 1324,
+     "sha256": "f96b2ef69dad821299ebbc13a2391e41d8706d65ad9eae33a8c3cfc8f65675e1"
     },
     {
      "path": "unified/rtm/build_unified_rtm.py",
      "kind": "file",
      "present": true,
-     "bytes": 29335,
-     "sha256": "93aeb6797e396299da6b943e4cb9f6406bb17d0b66d01b1e781f8407ce9a7c8d"
+     "bytes": 32413,
+     "sha256": "595f89f07fe9980ea7dea883bd9ee78859c4c93dd02dc666d89bfa3398a646c4"
     },
     {
      "path": "unified/rtm/build_unified_manifest.py",
@@ -825,29 +825,29 @@
      "path": "unified/rtm/artifacts/RTM_UNIFIED.csv",
      "kind": "file",
      "present": true,
-     "bytes": 85395,
-     "sha256": "dd248c6cfd511168a966a1594a557e62c4dd7bba96fe41b35ef51ec91fe54e4f"
+     "bytes": 88379,
+     "sha256": "a9e92c7b494fc076dbca626c22299e0137d01db4cc80acd8c7050c06cb3e1a32"
     },
     {
      "path": "unified/rtm/artifacts/RTM_UNIFIED.json",
      "kind": "file",
      "present": true,
-     "bytes": 114317,
-     "sha256": "17ba11216ee774bc00a1caeb2cbbd4ec449a6aad74dd98a2cc42d3a33ad0d0c3"
+     "bytes": 117595,
+     "sha256": "0f9aa8864f3abfdc8afbb545ffd4ce81288bc499efa581a2a6b28ad2d7067895"
     },
     {
      "path": "unified/README.md",
      "kind": "file",
      "present": true,
-     "bytes": 14272,
-     "sha256": "2514ca4fff48cc21dd76bdbaf30a81dace8e994a0f9d95a9cd437ae094cbe276"
+     "bytes": 14210,
+     "sha256": "98a0c173aed1b0358cea3f0f5c22a0e7e32cf324b0407849d115f1614c9e366e"
     },
     {
      "path": "unified/WORKPLAN.md",
      "kind": "file",
      "present": true,
-     "bytes": 10942,
-     "sha256": "b6c69bed5b7ba17ae6805f70dfae260dd50d449adbc8ce10305128588ce99e7c"
+     "bytes": 13114,
+     "sha256": "b43e1b18332849efd91933ccd761b8e96e13c961ef86fe98412852d728417512"
     },
     {
      "path": "unified/docs/00_UNIFIED_OVERVIEW.md",
@@ -860,8 +860,8 @@
      "path": "unified/docs/01_OBSERVATIONS.md",
      "kind": "file",
      "present": true,
-     "bytes": 19019,
-     "sha256": "1c280834432c6649ec0c8cf12fd4cee4081fca036bc2424ac5db61463b6feb68"
+     "bytes": 25573,
+     "sha256": "d21474fef1ce19fdd0a5cb060480b67563c3ee1be45fcfaf71b28800633ee89e"
     },
     {
      "path": "unified/installer/afina_unified.nsi",
@@ -881,8 +881,8 @@
      "path": "unified/installer/run_unified.pyw",
      "kind": "file",
      "present": true,
-     "bytes": 9586,
-     "sha256": "0846d073a6c9600c11506094a67c8eeef47ac767899a7caa1fe1237d9f52c3f6"
+     "bytes": 9547,
+     "sha256": "13203a967223c70023f25a1155ea895cbcd11f13306cdc53ddcbc7b3d283af93"
     },
     {
      "path": "unified/installer/stop_unified.py",
@@ -902,8 +902,8 @@
      "path": "unified/installer/README.md",
      "kind": "file",
      "present": true,
-     "bytes": 7284,
-     "sha256": "a59ca3219875d393ac6d6f8b4dd658ba070b761d525c1071b4388e2640305775"
+     "bytes": 7269,
+     "sha256": "d087408ed50add6031e9ca4223e9c5c75daa079eda7edd9c1545ad10eede6f31"
     },
     {
      "path": "unified/docs/02_REPO_ANALYSIS_2026-10-26.md",
@@ -923,8 +923,8 @@
      "path": "unified/docs/04_LINE_A_CHANGES.md",
      "kind": "file",
      "present": true,
-     "bytes": 7232,
-     "sha256": "9af742d2a28cb8ebd566d1d3c3504330c8d2fd75dffc954ad88d1b7d3d350174"
+     "bytes": 10056,
+     "sha256": "9010741f4854e1dd53109b68de2f076b042e2f5bc916f5b517f5cc4e5b222424"
     },
     {
      "path": "unified/docs/05_BIBLIOGRAPHY.md",
@@ -937,8 +937,8 @@
      "path": "unified/docs/06_SIGNAL_MODELING.md",
      "kind": "file",
      "present": true,
-     "bytes": 11413,
-     "sha256": "b7d6c67a8526471c1bc20bba117160aa1140e4652189529f6b91cb2f9ebf4ae3"
+     "bytes": 13430,
+     "sha256": "8e856516dfe961cb153220ab01bc9c1e43b10ce2e1bdbf733f80fb46c98c2c67"
     },
     {
      "path": "unified/bridge/tests/test_audit_bridge.py",
@@ -983,6 +983,20 @@
      "sha256": "2e7acb1bf410ba1d5f7ef3a54ec3180294af0ce99e90348dea31cd2aaa0cd702"
     },
     {
+     "path": "unified/bridge/tests/test_esm_xver.py",
+     "kind": "file",
+     "present": true,
+     "bytes": 6927,
+     "sha256": "a3c800186ff7f5a0ec4728973f84728c8f9793d1f240a803ddb97fcb4ee52b65"
+    },
+    {
+     "path": "unified/bridge/tests/test_neuro_filter.py",
+     "kind": "file",
+     "present": true,
+     "bytes": 5589,
+     "sha256": "ab3425b4a4e7e47ab68fea260ee45f32436b0800ff9d8a269e27e5f0da655b14"
+    },
+    {
      "path": "unified/bridge/tests/test_pg_export.py",
      "kind": "file",
      "present": true,
@@ -1025,11 +1039,11 @@
      "sha256": "d394320b2e512877718eea6111806a537ba12cbb625a228f46e2c7b13dd72f55"
     },
     {
-     "path": "unified/protocols/ПРОТОКОЛ_ARC002_XVER_20261101_165354.json",
+     "path": "unified/protocols/ПРОТОКОЛ_ARC002_XVER_20261219_032439.json",
      "kind": "file",
      "present": true,
-     "bytes": 354547,
-     "sha256": "f7554cdd5a940d7b3df5d91f68f114f14d2fdb357602bbce7d3b5af562742b4c"
+     "bytes": 415254,
+     "sha256": "7ed25a574319bbb422960295aff13aac7ab12ae77dc46ef3ad59595293a5d706"
     },
     {
      "path": "unified/protocols/ПРОТОКОЛ_UNIF_E2E_20261027_013934.json",
@@ -1039,11 +1053,11 @@
      "sha256": "94a78499ee420a82079f4f24eb5cd03467832a56b8873e84c37e46828fd11ac9"
     },
     {
-     "path": "unified/protocols/ПРОТОКОЛ_CROSS_ANCHOR_20261101_170927.json",
+     "path": "unified/protocols/ПРОТОКОЛ_CROSS_ANCHOR_20261219_032956.json",
      "kind": "file",
      "present": true,
      "bytes": 912,
-     "sha256": "b547dfc00f1e9b6b26d648830aad2d9efd6c0d40fa13efb9fe6c37cb4efab4a8"
+     "sha256": "ac0925b3ce0b007232191be98ddf5ac119cefcc8e4403c11d6a789b06540c4c8"
     },
     {
      "path": "unified/protocols/ОТЧЁТ_VALIDATE_DEPLOY_20261027_013934.json",
@@ -1065,6 +1079,6 @@
  "summary": {
   "A": "17/18 позиций без изменений хэшей",
   "B": "13/13 позиций на месте; вендор — соответствует",
-  "C": "62/62 артефактов на месте"
+  "C": "64/64 артефактов на месте"
  }
 }

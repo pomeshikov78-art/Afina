@@ -99,13 +99,13 @@
    "n": 5,
    "item": "Логическая и физическая модели БД, словарь данных, правила миграции",
    "status": "в комплекте",
-   "note": "",
+   "note": "ревизия 19.12.2026: хэши обновлены под правку №5 реестра 04_LINE_A_CHANGES.md (харденинг 18.12, R-06/R-12)",
    "paths": [
     {
      "path": "src/db/schema_postgres.sql",
      "kind": "file",
-     "sha256": "5e42ea9ca0d48a9496f72b687dba4ef3bd1631d06b1f7b660d4a9ffb0ebca532",
-     "bytes": 6087
+     "sha256": "1f0b737c10755d8ad494ceec62e68e1d22ed0f4fedd17b29b4387aa4473da8ff",
+     "bytes": 6264
     },
     {
      "path": "data/Афина_Словарь_данных_ПриложениеВ.json",
@@ -239,7 +239,7 @@
    "n": 11,
    "item": "Руководства: пользователя, инженера, администратора, сопровождения",
    "status": "в комплекте",
-   "note": "",
+   "note": "ревизия 19.12.2026: хэши обновлены под правку №5 реестра 04_LINE_A_CHANGES.md (харденинг 18.12, R-06/R-12)",
    "paths": [
     {
      "path": "docs/Руководство_сопровождения.md",
@@ -250,8 +250,8 @@
     {
      "path": "docs/Руководство_администратора.md",
      "kind": "file",
-     "sha256": "93ae21b2f0ad2ed2ce6fba839f3888dad958c007fea9c8b33eb2dbb7594d4661",
-     "bytes": 4010
+     "sha256": "c8fcfe11725204615da5ec01058ea99100d05d80c4b05050bd856e1de4e06001",
+     "bytes": 4894
     },
     {
      "path": "docs/Руководство_инженера.md",
@@ -368,6 +368,27 @@
      "kind": "file",
      "sha256": "81260dace9cf56167b717770c0b1171edbf548925e131d03c30562edfef5cada",
      "bytes": 3962
+    }
+   ]
+  }
+ ],
+ "revisions": [
+  {
+   "date": "2026-12-19",
+   "reason": "правка №5 (харденинг-серия R-01…R-12, 18.12.2026): schema_postgres.sql (R-06 temporal validity), Руководство_администратора.md (R-12 TLS/mTLS)",
+   "registry": "unified/docs/04_LINE_A_CHANGES.md",
+   "changed": [
+    {
+     "n": 5,
+     "path": "src/db/schema_postgres.sql",
+     "old_sha256_12": "5e42ea9ca0d4",
+     "new_sha256_12": "1f0b737c1075"
+    },
+    {
+     "n": 11,
+     "path": "docs/Руководство_администратора.md",
+     "old_sha256_12": "93ae21b2f0ad",
+     "new_sha256_12": "c8fcfe117252"
     }
    ]
   }

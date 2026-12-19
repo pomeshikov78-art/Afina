@@ -81,7 +81,7 @@ jobs:
         with: {python-version: '3.11'}
       - uses: actions/setup-node@v4
         with: {node-version: '20'}
-      - name: "тесты моста (91: маппинг + бэкенды + БД + аудит + live-сервис + очередь)"
+      - name: "тесты моста (114: маппинг + бэкенды + БД + аудит + live-сервис + очередь + ESM + нейрофильтрация)"
         working-directory: unified/bridge
         run: python -m unittest discover -s tests -p "test_*.py" -v
       - name: Кросс-верификация ARC-002 (XVER, RAW→ALIGNED)

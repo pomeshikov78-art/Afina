@@ -1,0 +1,34 @@
+{
+ "document": "ПРОТОКОЛ сшивки трёх журналов (master-chain cross-anchor)",
+ "protocol_version": "1.0.0",
+ "generated_at": "2026-12-19 03:29:56",
+ "run_id": "CALC-2026-9BB60A",
+ "engine_task_id": "sync_mxtuzmfi_111p_1",
+ "input_sha256": "34473069380827d1eb859d0bd1276f58ca2c91493d0c0ee44becbf6033206b43",
+ "verdict": "ANCHORED",
+ "reasons": [],
+ "platform": {
+  "verify": {
+   "ok": true,
+   "entries": 16
+  },
+  "entries": 16,
+  "audit_sha256": "bc59688c8244aaacc3ed694e4aadbf9d7bc969b27befd8c8848cf1ed19feb346",
+  "error": null
+ },
+ "engine": {
+  "matched": 2,
+  "anchor_sha256": "04940715bd127fd294712676da759bf1ca467ecf9bead49d1856c25534911e1c",
+  "error": null
+ },
+ "unified_ledger": {
+  "verify": {
+   "ok": true,
+   "entries": 3,
+   "rotations": 0,
+   "total_seq": 3
+  },
+  "anchor_seq": 4,
+  "anchor_hash": "84c285b4eba222999972bd997ef70dbeafb1dfc5080eb87338ce3d2c1565c80c"
+ }
+}
